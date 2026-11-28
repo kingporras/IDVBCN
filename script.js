@@ -375,6 +375,15 @@ const FORMATION_TACTICS = {
 
 const $ = (id) => document.getElementById(id);
 
+// Rol en la plantilla (players.role). Si falta o no es válido, se trata como jugador.
+const SQUAD_ROLES = ['coach', 'goalkeeper', 'player'];
+const SQUAD_ROLE_LABELS = { coach: 'Entrenador', goalkeeper: 'Portero', player: 'Jugador' };
+
+function normalizeSquadRole(value) {
+  const role = String(value || '').trim().toLowerCase();
+  return SQUAD_ROLES.includes(role) ? role : 'player';
+}
+
 function mapPlayerRow(row) {
   const stats = row.stats || {};
   return {
@@ -382,6 +391,9 @@ function mapPlayerRow(row) {
     name: row.name || row.display_name || 'Jugador',
     position: row.position || 'N/D',
     dorsal: Number(row.number ?? row.dorsal ?? 0),
+    // players.active (false = de baja). Sin columna todavía: todos activos.
+    active: row.active !== false,
+    role: normalizeSquadRole(row.role),
     stats: {
       goles: Number(row.goles ?? row.goals ?? stats.goles ?? stats.goals ?? 0),
       asistencias: Number(row.asistencias ?? row.assists ?? stats.asistencias ?? stats.assists ?? 0),
@@ -427,6 +439,20 @@ function getConvocatoriaStatusForPlayer(playerId) {
   return normalizeAttendanceStatus(state.convocatoria.attendanceByUserId[userId]);
 }
 
+// Miembros de la convocatoria cargada: activos y con cuenta vinculada.
+function getConvocatoriaMembers(players = getActivePlayers()) {
+  return players.filter((p) => isPlayerActive(p) && Boolean(state.convocatoria.profileIdByPlayerId[p.id]));
+}
+
+function countConvocatoriaStatuses(players) {
+  const counts = { yes: 0, maybe: 0, no: 0, pending: 0 };
+  players.forEach((player) => {
+    const status = getConvocatoriaStatusForPlayer(player.id);
+    counts[status] = (counts[status] || 0) + 1;
+  });
+  return counts;
+}
+
 async function loadConvocatoriaData(matchId) {
   state.convocatoria.matchId = matchId;
   state.convocatoria.attendanceByUserId = {};
@@ -445,13 +471,17 @@ async function loadConvocatoriaData(matchId) {
     .from('profiles')
     .select('id, display_name, role, player_id');
 
+  // Un jugador puede tener más de una cuenta vinculada: se guardan todas.
+  const profileIdsByPlayerId = {};
   if (profilesError) {
     console.error('[attendance] profiles load error', profilesError);
     showToast('Error cargando perfiles: ' + (profilesError.message || profilesError.code), 'error');
   } else if (Array.isArray(profiles)) {
     profiles.forEach((profile) => {
       if (profile.player_id) {
-        state.convocatoria.profileIdByPlayerId[String(profile.player_id)] = profile.id;
+        const playerId = String(profile.player_id);
+        if (!profileIdsByPlayerId[playerId]) profileIdsByPlayerId[playerId] = [];
+        profileIdsByPlayerId[playerId].push(profile.id);
       }
     });
   }
@@ -464,13 +494,21 @@ async function loadConvocatoriaData(matchId) {
   if (attendanceError) {
     console.error('[attendance] load error', attendanceError);
     showToast('Error cargando asistencia: ' + (attendanceError.message || attendanceError.code), 'error');
-    return;
+  } else {
+    (attendanceRows || []).forEach((row) => {
+      if (row.user_id) {
+        state.convocatoria.attendanceByUserId[row.user_id] = row.status;
+      }
+    });
   }
 
-  (attendanceRows || []).forEach((row) => {
-    if (row.user_id) {
-      state.convocatoria.attendanceByUserId[row.user_id] = row.status;
-    }
+  // Cuenta que representa a cada jugador: la del usuario conectado si es suya;
+  // si no, la que ya ha respondido a esta convocatoria; si no, la primera.
+  const sessionUserId = getSessionUser()?.id;
+  Object.entries(profileIdsByPlayerId).forEach(([playerId, ids]) => {
+    state.convocatoria.profileIdByPlayerId[playerId] = ids.find((id) => id === sessionUserId)
+      || ids.find((id) => state.convocatoria.attendanceByUserId[id])
+      || ids[0];
   });
 }
 
@@ -533,10 +571,12 @@ async function loadData() {
     if (matchesRes.error) throw matchesRes.error;
     if (lineupsRes.error) throw lineupsRes.error;
 
+    const playerRows = playersRes.data || [];
     state.data = {
-      players: (playersRes.data || []).map(mapPlayerRow),
+      players: playerRows.map(mapPlayerRow),
       matches: (matchesRes.data || []).map(mapMatchRow),
-      lineup: []
+      lineup: [],
+      squadSchemaReady: playerRows.some((row) => Object.prototype.hasOwnProperty.call(row, 'active'))
     };
 
     state.lineupsByMatch = {};
@@ -628,9 +668,50 @@ function clearPlayerStatsOverride(playerId) {
   }
 }
 
+// Todos los jugadores, también los de baja: para actas, estadísticas e histórico.
 function getPlayers() {
   const override = readJSON('playerStatsOverride', {});
   return state.data.players.map((p) => ({ ...p, stats: { ...p.stats, ...(!isUuid(p.id) ? (override[p.id] || {}) : {}) } }));
+}
+
+function isPlayerActive(player) {
+  return player?.active !== false;
+}
+
+function isCoach(player) {
+  return player?.role === 'coach';
+}
+
+function isGoalkeeper(player) {
+  return player?.role === 'goalkeeper';
+}
+
+// Solo los activos: para pantallas de la jornada (convocatoria, MVP, alineación, cuotas, cartel).
+function getActivePlayers() {
+  return getPlayers().filter(isPlayerActive);
+}
+
+// Activos que juegan (porteros y jugadores): candidatos a MVP y alineación.
+function getActiveFieldPlayers() {
+  return getActivePlayers().filter((p) => !isCoach(p));
+}
+
+function getSquadRoleLabel(player) {
+  if (isCoach(player) || isGoalkeeper(player)) return SQUAD_ROLE_LABELS[player.role];
+  return player?.position || 'N/D';
+}
+
+function groupPlayersBySquadRole(players) {
+  return [
+    { role: 'coach', title: 'Entrenadores', players: players.filter(isCoach) },
+    { role: 'goalkeeper', title: 'Porteros', players: players.filter(isGoalkeeper) },
+    { role: 'player', title: 'Jugadores', players: players.filter((p) => !isCoach(p) && !isGoalkeeper(p)) }
+  ];
+}
+
+// True cuando Supabase ya tiene players.active (migración supabase_20261130_plantilla_roles.sql).
+function isSquadSchemaReady() {
+  return Boolean(state.data?.squadSchemaReady);
 }
 
 function getMatches() {
@@ -792,9 +873,11 @@ async function hydrateActaEditorFromDb(matchId, options = {}) {
 }
 
 function playerSelectOptions(selectedId, placeholder = 'Selecciona jugador') {
+  // Actas: todos los jugadores, para poder revisar partidos antiguos; los de baja al final.
   const players = getPlayers().filter((p) => isUuid(p.id));
+  const ordered = [...players.filter(isPlayerActive), ...players.filter((p) => !isPlayerActive(p))];
   return [`<option value="">${placeholder}</option>`].concat(
-    players.map((p) => `<option value="${p.id}" ${p.id === selectedId ? 'selected' : ''}>#${p.dorsal || '-'} ${escapeHtml(p.name)}</option>`)
+    ordered.map((p) => `<option value="${p.id}" ${p.id === selectedId ? 'selected' : ''}>#${p.dorsal || '-'} ${escapeHtml(p.name)}${isPlayerActive(p) ? '' : ' (baja)'}</option>`)
   ).join('');
 }
 
@@ -1301,20 +1384,36 @@ async function maybeLoadHomeAttendanceSummary(matchId) {
 
   state.homeAttendanceSummary = { matchId, status: 'loading', counts: null };
   try {
-    const { data, error } = await supabaseClient
-      .from('attendance')
-      .select('status')
-      .eq('match_id', matchId);
-    if (error) throw error;
-    const totalPlayers = getPlayers().length;
-    const counts = { yes: 0, maybe: 0, no: 0, pending: 0 };
-    (data || []).forEach((row) => {
-      const status = normalizeAttendanceStatus(row?.status);
-      if (status === 'yes') counts.yes += 1;
-      else if (status === 'maybe') counts.maybe += 1;
-      else if (status === 'no') counts.no += 1;
+    const [attendanceRes, profilesRes] = await Promise.all([
+      supabaseClient.from('attendance').select('user_id,status').eq('match_id', matchId),
+      supabaseClient.from('profiles').select('id,player_id')
+    ]);
+    if (attendanceRes.error) throw attendanceRes.error;
+    if (profilesRes.error) throw profilesRes.error;
+
+    // Solo cuentan porteros y jugadores activos con cuenta (los entrenadores van aparte).
+    const countedPlayerIds = new Set(getActiveFieldPlayers().map((p) => p.id));
+    const playerIdByUserId = {};
+    (profilesRes.data || []).forEach((profile) => {
+      if (profile?.id && profile?.player_id && countedPlayerIds.has(String(profile.player_id))) {
+        playerIdByUserId[String(profile.id)] = String(profile.player_id);
+      }
     });
-    counts.pending = Math.max(0, totalPlayers - counts.yes - counts.maybe - counts.no);
+
+    const statusByPlayerId = {};
+    (attendanceRes.data || []).forEach((row) => {
+      const playerId = playerIdByUserId[String(row?.user_id || '')];
+      if (!playerId) return;
+      const status = normalizeAttendanceStatus(row?.status);
+      if (status !== 'pending') statusByPlayerId[playerId] = status;
+    });
+
+    const playersWithAccount = new Set(Object.values(playerIdByUserId));
+    const counts = { yes: 0, maybe: 0, no: 0, pending: 0 };
+    playersWithAccount.forEach((playerId) => {
+      const status = statusByPlayerId[playerId] || 'pending';
+      counts[status] += 1;
+    });
     state.homeAttendanceSummary = { matchId, status: 'ready', counts };
   } catch (error) {
     console.warn('[home-attendance] unavailable', error);
@@ -1849,8 +1948,9 @@ function getLastMvpName(matchId = getLastFinishedMatch()?.id) {
 }
 
 function getFeaturedPlayer() {
-  const rows = getPlayerScoreRows();
-  return rows.find((row) => row.points > 0) || rows[0] || getPlayers()[0] || null;
+  // Los puntos se calculan con todos, pero el destacado es siempre un jugador activo.
+  const rows = getPlayerScoreRows().filter((row) => isPlayerActive(row) && !isCoach(row));
+  return rows.find((row) => row.points > 0) || rows[0] || getActiveFieldPlayers()[0] || null;
 }
 
 function getPaymentSettings() {
@@ -1881,9 +1981,19 @@ function getPaymentStatus(row, settings = getPaymentSettings()) {
   return row.paid_full || row.first_paid ? { key: 'paid', label: 'Pagado' } : { key: 'pending', label: 'Pendiente' };
 }
 
+function hasAnyPayment(row) {
+  return Boolean(row?.paid_full || row?.first_paid || row?.second_paid);
+}
+
+// Jugadores que cuentan en el resumen de cuotas: los activos y, de los de baja,
+// solo los que ya pagaron algo (ese dinero sí se cobró).
+function getPaymentSummaryPlayers() {
+  return getPlayers().filter((player) => isPlayerActive(player) || hasAnyPayment(getPaymentRowForPlayer(player.id)));
+}
+
 function computePaymentsSummary() {
   const settings = getPaymentSettings();
-  const players = getPlayers();
+  const players = getPaymentSummaryPlayers();
   let expected = 0;
   let collected = 0;
   let paid = 0;
@@ -2405,6 +2515,7 @@ function renderHome() {
   const votes = getVotesTotals();
   const ranking = players
     .map((p) => ({ ...p, totalMvp: (votes[p.id] || 0) }))
+    .filter((p) => (isPlayerActive(p) && !isCoach(p)) || p.totalMvp > 0)
     .sort((a, b) => b.totalMvp - a.totalMvp);
 
   renderTeamStatsBlock();
@@ -2465,8 +2576,7 @@ function renderConvocatoria() {
   $('matchSelector').innerHTML = uuidMatches.map((m) => `<option value="${m.id}">${formatMatchLabel(m)}</option>`).join('');
   $('matchSelector').value = state.selectedMatchId;
 
-  const players = getPlayers();
-  const adminMode = isAdmin();
+  const players = getActivePlayers().sort((a, b) => (a.dorsal || 999) - (b.dorsal || 999));
   const sessionUser = getSessionUser();
   const authUid = sessionUser?.id;
 
@@ -2499,48 +2609,50 @@ function renderConvocatoria() {
     return;
   }
 
-  let confirmados = 0;
-  let pendientes = 0;
-  let duda = 0;
-  let bajas = 0;
+  // Solo jugadores activos con cuenta vinculada: nadie aparece como «sin cuenta».
+  const members = getConvocatoriaMembers(players);
+  const counts = countConvocatoriaStatuses(members.filter((p) => !isCoach(p)));
 
-  $('attendanceList').innerHTML = players.map((p) => {
+  const renderRow = (p) => {
     const userId = state.convocatoria.profileIdByPlayerId[p.id];
     const st = getConvocatoriaStatusForPlayer(p.id);
-
-    if (st === 'yes') confirmados += 1;
-    else if (st === 'no') bajas += 1;
-    else if (st === 'maybe') duda += 1;
-    else pendientes += 1;
-
     const isOwnPlayer = p.id === sessionUser?.playerId;
-    const editable = adminMode ? Boolean(userId) : (isOwnPlayer && userId === authUid);
-    const showActions = adminMode || isOwnPlayer;
-    const disabledAttr = editable ? '' : 'disabled';
-
-    const accountHint = !userId && adminMode ? '<small>sin cuenta</small>' : '';
+    // Los botones solo salen en la fila propia (el staff podrá cambiar otras en el paso 5).
+    const showActions = isOwnPlayer && Boolean(userId) && userId === authUid;
 
     return `<li class="attendance-row ${statusClass(st)} ${isOwnPlayer ? 'is-me' : ''}">
       <div class="attendance-row__main">
-        <span class="attendance-row__avatar">${escapeHtml(String(p.name || 'J').charAt(0).toUpperCase() || 'J')}</span>
-        <div>
-          <strong>${escapeHtml(p.name)}</strong>
-          <small>${isOwnPlayer ? 'Tu estado' : `#${p.dorsal || '-'} · ${escapeHtml(p.position || 'N/D')}`}</small>
-        </div>
+        <span class="attendance-row__dorsal">${p.dorsal ? `#${p.dorsal}` : '-'}</span>
+        <strong>${escapeHtml(p.name)}${isOwnPlayer ? ' <small>(tú)</small>' : ''}</strong>
         <span class="badge attendance-status ${statusClass(st)}">${statusLabel(st)}</span>
       </div>
-      ${accountHint}
-      <div class="att-actions ${showActions ? '' : 'hidden'}">
-        <button type="button" data-action="att" data-player-id="${p.id}" data-user-id="${userId || ''}" data-status="yes" ${disabledAttr}>Voy</button>
-        <button type="button" data-action="att" data-player-id="${p.id}" data-user-id="${userId || ''}" data-status="maybe" ${disabledAttr}>Duda</button>
-        <button type="button" data-action="att" data-player-id="${p.id}" data-user-id="${userId || ''}" data-status="no" ${disabledAttr}>No voy</button>
-      </div>
+      ${showActions ? `<div class="att-actions">
+        <button type="button" data-action="att" data-player-id="${p.id}" data-user-id="${userId}" data-status="yes">Voy</button>
+        <button type="button" data-action="att" data-player-id="${p.id}" data-user-id="${userId}" data-status="maybe">Duda</button>
+        <button type="button" data-action="att" data-player-id="${p.id}" data-user-id="${userId}" data-status="no">No voy</button>
+      </div>` : ''}
     </li>`;
-  }).join('');
+  };
 
-  $('countConfirmados').textContent = `Voy: ${confirmados}`;
-  $('countPendientes').textContent = `Duda: ${duda} · Pend: ${pendientes}`;
-  $('countBajas').textContent = `No voy: ${bajas}`;
+  const groupsHtml = groupPlayersBySquadRole(members)
+    .filter((group) => group.players.length)
+    .map((group) => {
+      const groupYes = group.players.filter((p) => getConvocatoriaStatusForPlayer(p.id) === 'yes').length;
+      return `<li class="attendance-group">
+        <div class="attendance-group__head">
+          <h3>${escapeHtml(group.title)}</h3>
+          <span class="attendance-group__count">Voy ${groupYes}/${group.players.length}</span>
+        </div>
+        <ul class="attendance-group__list">${group.players.map(renderRow).join('')}</ul>
+      </li>`;
+    }).join('');
+
+  $('attendanceList').innerHTML = groupsHtml || '<li class="empty-state">Aún no hay jugadores en la convocatoria.</li>';
+
+  // Los contadores generales cuentan porteros y jugadores; los entrenadores van aparte.
+  $('countConfirmados').textContent = `Voy: ${counts.yes}`;
+  $('countPendientes').textContent = `Duda: ${counts.maybe} · Pend: ${counts.pending}`;
+  $('countBajas').textContent = `No voy: ${counts.no}`;
 
   const debug = $('convocatoriaDebug');
   if (debug) {
@@ -2669,8 +2781,9 @@ function renderClub() {
     </section>`;
   renderClubHonours();
 
-  const players = getPlayers().sort((a, b) => (a.dorsal || 999) - (b.dorsal || 999));
-  const scoreRows = getPlayerScoreRows(players);
+  // Los rankings usan a todos (también los de baja); la lista de plantilla, solo a los activos.
+  const scoreRows = getPlayerScoreRows(getPlayers());
+  const players = getActivePlayers().sort((a, b) => (a.dorsal || 999) - (b.dorsal || 999));
   $('squadList').innerHTML = players.length ? players.map((p) => {
     const row = scoreRows.find((item) => item.id === p.id) || {};
     const achievements = getPlayerAchievements(p, scoreRows);
@@ -2683,7 +2796,7 @@ function renderClub() {
           <div class="squad-card__body">
             <div class="squad-card__top">
               <strong>${escapeHtml(p.name)}</strong>
-              <span class="chip">${escapeHtml(p.position || 'N/D')}</span>
+              <span class="chip">${escapeHtml(getSquadRoleLabel(p))}</span>
             </div>
             <div class="squad-statline">
               <span><strong>${p.stats.goles || 0}</strong> G</span>
@@ -2832,11 +2945,15 @@ function renderMvp() {
 
   $('mvpMatchSelector').innerHTML = matches.map((m) => `<option value="${m.id}">${formatMatchLabel(m)}</option>`).join('');
   $('mvpMatchSelector').value = state.mvp.selectedMatchId;
-  $('mvpPlayerSelector').innerHTML = players.map((p) => `<option value="${p.id}">${p.name}</option>`).join('');
+  // Votables: activos y no entrenadores (D15). El bloqueo en Supabase llega en el paso 3.
+  const candidates = players.filter((p) => isPlayerActive(p) && !isCoach(p));
+  $('mvpPlayerSelector').innerHTML = candidates.map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('');
 
   const votesForSelected = state.mvp.votesByPlayerForSelected || {};
+  // El ranking conserva el histórico: los de baja y entrenadores solo salen si tienen votos.
   const ranking = players
     .map((p) => ({ ...p, total: (state.mvp.globalTotals[p.id] || 0), selectedVotes: votesForSelected[p.id] || 0 }))
+    .filter((p) => (isPlayerActive(p) && !isCoach(p)) || p.total > 0)
     .sort((a, b) => b.total - a.total);
 
   const leaderTotal = Math.max(1, ...ranking.map((p) => Number(p.total || 0)));
@@ -3075,15 +3192,27 @@ function renderLineupEditor() {
   slotSelect.innerHTML = slots.map((slot) => `<option value="${slot}">${slot}</option>`).join('');
   slotSelect.value = state.lineupEditor.selectedSlot;
 
-  const players = getPlayers().filter((p) => isUuid(p.id));
+  const allPlayers = getPlayers().filter((p) => isUuid(p.id));
   const usedPlayers = new Set(Object.values(state.lineupEditor.assignments));
   const currentPlayer = state.lineupEditor.assignments[state.lineupEditor.selectedSlot] || '';
-  const options = ['<option value="">-- Vaciar slot --</option>'].concat(
-    players
-      .filter((p) => p.id === currentPlayer || !usedPlayers.has(p.id))
-      .map((p) => `<option value="${p.id}">${p.name}</option>`)
-  );
-  playerSelect.innerHTML = options.join('');
+  // Alineables: activos y no entrenadores. Si una alineación antigua tiene a alguien
+  // de baja en este puesto, se sigue mostrando para no perderlo al editar.
+  const available = allPlayers
+    .filter((p) => isPlayerActive(p) && !isCoach(p))
+    .filter((p) => p.id === currentPlayer || !usedPlayers.has(p.id));
+  const legacyCurrent = currentPlayer && !available.some((p) => p.id === currentPlayer)
+    ? allPlayers.find((p) => p.id === currentPlayer)
+    : null;
+  const optionFor = (p) => `<option value="${p.id}">${escapeHtml(p.name)}${isPlayerActive(p) ? '' : ' (baja)'}</option>`;
+  const goalkeepers = available.filter(isGoalkeeper);
+  const fieldPlayers = available.filter((p) => !isGoalkeeper(p));
+  const groupHtml = (label, list) => (list.length ? `<optgroup label="${label}">${list.map(optionFor).join('')}</optgroup>` : '');
+  // Portería: primero los porteros; se puede forzar a otro desde el segundo grupo.
+  const isGoalSlot = getSlotRole(state.lineupEditor.selectedSlot) === 'GK';
+  const groups = isGoalSlot
+    ? [groupHtml('Porteros', goalkeepers), groupHtml('Forzar otro', fieldPlayers)]
+    : [groupHtml('Jugadores', fieldPlayers), groupHtml('Porteros', goalkeepers)];
+  playerSelect.innerHTML = ['<option value="">-- Vaciar slot --</option>', legacyCurrent ? optionFor(legacyCurrent) : '', ...groups].join('');
   playerSelect.value = currentPlayer;
 
   $('lineupAdminMessage').textContent = `Editando ${formatMatchShort(matches.find((m) => m.id === state.lineupEditor.selectedMatchId))}`;
@@ -3133,7 +3262,8 @@ function renderPaymentsAdminSection() {
   const settings = getPaymentSettings();
   const summary = computePaymentsSummary();
   const split = settings.payment_mode === 'split_2';
-  const players = getPlayers();
+  const players = getActivePlayers();
+  const inactivePaidCount = getPaymentSummaryPlayers().filter((player) => !isPlayerActive(player)).length;
 
   if (state.payments.status === 'missing') {
     return `
@@ -3173,6 +3303,7 @@ function renderPaymentsAdminSection() {
         <article><small>Pendiente</small><strong>${formatMoney(summary.pendingAmount)}</strong></article>
         <article><small>Pagados</small><strong>${summary.paid}</strong></article>
       </div>
+      ${inactivePaidCount ? `<p class="muted">El resumen incluye lo que ya pagaron ${inactivePaidCount} ${inactivePaidCount === 1 ? 'jugador que está' : 'jugadores que están'} de baja.</p>` : ''}
       <div class="payment-player-list">
         ${players.map((player) => {
           const row = getPaymentRowForPlayer(player.id);
@@ -3198,6 +3329,84 @@ function renderPaymentsAdminSection() {
       </div>
     </section>
   `;
+}
+
+function renderAdminSquadSection() {
+  const players = getPlayers()
+    .filter((p) => isUuid(p.id))
+    .sort((a, b) => (a.dorsal || 999) - (b.dorsal || 999));
+  const active = players.filter(isPlayerActive);
+  const inactive = players.filter((p) => !isPlayerActive(p));
+  const schemaReady = isSquadSchemaReady();
+  const disabledAttr = schemaReady ? '' : 'disabled';
+
+  const renderRow = (p) => `
+    <li class="squad-admin-row ${isPlayerActive(p) ? '' : 'is-inactive'}">
+      <span class="squad-admin-row__dorsal">${p.dorsal ? `#${p.dorsal}` : '-'}</span>
+      <strong>${escapeHtml(p.name)}</strong>
+      ${isPlayerActive(p)
+        ? `<button type="button" class="btn btn-secondary" data-action="squad-set-active" data-player-id="${p.id}" data-active="false" ${disabledAttr}>Dar de baja</button>`
+        : `<button type="button" class="btn btn-gold" data-action="squad-set-active" data-player-id="${p.id}" data-active="true" ${disabledAttr}>Reactivar</button>`}
+    </li>`;
+
+  const groups = groupPlayersBySquadRole(active)
+    .filter((group) => group.players.length)
+    .map((group) => `
+      <div class="squad-admin-group">
+        <h4>${escapeHtml(group.title)} <span>${group.players.length}</span></h4>
+        <ul>${group.players.map(renderRow).join('')}</ul>
+      </div>`)
+    .join('');
+
+  return `
+    <section id="adminSquadBlock" class="admin-block admin-squad card card--accent" style="--accent-color:#4ecf8f">
+      <div class="admin-section-head">
+        <div>
+          <h3 class="section-title">Plantilla</h3>
+          <p class="muted">Dar de baja quita al jugador de Convocatoria, MVP, Alineación, Cuotas y cartel. Sus goles, votos y actas se conservan.</p>
+        </div>
+        <span class="acta-pill">${active.length} activos</span>
+      </div>
+      ${schemaReady ? '' : '<p class="muted">Falta ejecutar <strong>supabase_20261130_plantilla_roles.sql</strong> en Supabase para poder dar de baja.</p>'}
+      ${groups || '<p class="muted">No hay jugadores activos.</p>'}
+      ${inactive.length ? `
+        <div class="squad-admin-group is-inactive">
+          <h4>De baja <span>${inactive.length}</span></h4>
+          <ul>${inactive.map(renderRow).join('')}</ul>
+        </div>` : ''}
+    </section>
+  `;
+}
+
+async function setPlayerActive(playerId, active) {
+  if (!isAdmin()) return showToast('Solo admin', 'error');
+  if (!supabaseClient) return showToast('Supabase no disponible', 'error');
+  if (!isSquadSchemaReady()) return showToast('Ejecuta el SQL de plantilla primero', 'error');
+  const player = getPlayers().find((p) => p.id === playerId);
+  if (!player || !isUuid(playerId)) return showToast('Jugador no encontrado', 'error');
+
+  if (!active) {
+    const ok = window.confirm(`¿Dar de baja a ${player.name}?\n\nDejará de salir en Convocatoria, MVP, Alineación, Cuotas y cartel. Su historial se conserva y se puede reactivar.`);
+    if (!ok) return;
+  }
+
+  const { data, error } = await supabaseClient
+    .from('players')
+    .update({ active })
+    .eq('id', playerId)
+    .select('id, active');
+
+  if (error || !Array.isArray(data) || !data.length) {
+    console.error('[squad] update active failed', error || 'sin filas actualizadas (RLS)');
+    showToast(error?.message || 'No se pudo actualizar (permisos)', 'error');
+    return;
+  }
+
+  const stored = state.data.players.find((p) => p.id === playerId);
+  if (stored) stored.active = data[0].active !== false;
+  state.homeAttendanceSummary = { matchId: null, status: 'idle', counts: null };
+  renderAll();
+  showToast(active ? `${player.name} reactivado` : `${player.name} dado de baja`, 'success');
 }
 
 function renderAdminInterTvSection() {
@@ -3367,6 +3576,7 @@ function renderAdmin() {
         </div>
       </section>
 
+      ${renderAdminSquadSection()}
       ${renderAdminInterTvSection()}
       ${renderAdminAiSection()}
       ${renderPaymentsAdminSection()}
@@ -3708,7 +3918,7 @@ async function generateInstagramPoster(matchId) {
 
   const convocados = convocadosIds
     .map((id) => playersById[String(id)])
-    .filter(Boolean)
+    .filter((player) => player && isPlayerActive(player) && !isCoach(player))
     .sort((a, b) => {
       const dorsalA = Number(a?.dorsal);
       const dorsalB = Number(b?.dorsal);
@@ -4024,12 +4234,8 @@ function openPlayerModal(playerId) {
 
 function getMatchAttendanceCounts(matchId) {
   if (state.convocatoria.matchId !== matchId) return null;
-  const counts = { yes: 0, maybe: 0, no: 0, pending: 0 };
-  getPlayers().forEach((player) => {
-    const status = getConvocatoriaStatusForPlayer(player.id);
-    counts[status] = (counts[status] || 0) + 1;
-  });
-  return counts;
+  // Porteros y jugadores activos con cuenta; los entrenadores no suman.
+  return countConvocatoriaStatuses(getConvocatoriaMembers().filter((p) => !isCoach(p)));
 }
 
 function getMatchModalTabs() {
@@ -4441,6 +4647,11 @@ function bindEvents() {
 
     if (btn.dataset.action === 'payment-set') {
       await updatePlayerPayment(btn.dataset.playerId, btn.dataset.paymentAction);
+      return;
+    }
+
+    if (btn.dataset.action === 'squad-set-active') {
+      await setPlayerActive(btn.dataset.playerId, btn.dataset.active === 'true');
       return;
     }
 

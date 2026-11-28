@@ -2230,3 +2230,135 @@ main {
     height: 70px;
   }
 }
+
+/* ===== Paso 1 · Convocatoria por bloques y compacta ===== */
+.list li.attendance-group {
+  border-bottom: 0;
+  padding: 0;
+  margin-top: 14px;
+}
+
+.attendance-group__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.attendance-group__head h3 {
+  margin: 0;
+  font-size: .82rem;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--navyText);
+}
+
+.attendance-group__count {
+  font-size: .8rem;
+  font-weight: 800;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.attendance-group__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.attendance-group .attendance-row {
+  padding: 7px 10px !important;
+  margin-bottom: 6px;
+  border-radius: 12px;
+}
+
+.attendance-group .attendance-row__main {
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.attendance-group .attendance-status {
+  grid-column: auto;
+  justify-self: end;
+}
+
+.attendance-row__dorsal {
+  font-size: .82rem;
+  font-weight: 900;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.attendance-row__main strong small {
+  display: inline;
+  font-weight: 600;
+}
+
+.attendance-group .att-actions {
+  margin-top: 8px;
+}
+
+.attendance-group .att-actions button {
+  min-height: 44px;
+  font-size: .86rem;
+}
+
+/* ===== Paso 1 · Admin · Plantilla ===== */
+.squad-admin-group {
+  margin-top: 12px;
+}
+
+.squad-admin-group h4 {
+  margin: 0 0 6px;
+  font-size: .82rem;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--navyText);
+}
+
+.squad-admin-group h4 span {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.squad-admin-group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.squad-admin-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px solid #e8f0fa;
+}
+
+.squad-admin-row strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.squad-admin-row__dorsal {
+  font-size: .82rem;
+  font-weight: 900;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.squad-admin-row .btn {
+  width: auto;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px 12px;
+  font-size: .82rem;
+}
+
+.squad-admin-row.is-inactive strong {
+  color: var(--muted);
+}
