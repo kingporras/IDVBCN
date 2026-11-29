@@ -3541,6 +3541,7 @@ html.theme-c .calendar-match__button {
   resize: vertical;
   border-radius: 14px;
   font: inherit;
+  font-size: 16px; /* 16 px o más: el iPhone no hace zoom al tocar el cuadro */
   line-height: 1.4;
 }
 
@@ -3632,4 +3633,21 @@ html.theme-c .idea-footer {
 
 html.theme-c .idea-count.is-over {
   color: #FF9A9F;
+}
+
+.idea-pending {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px dashed rgba(217, 180, 74, .45);
+  border-radius: 14px;
+}
+
+.idea-pending span {
+  font-size: 12px;
+  font-weight: 800;
+}
+
+html.theme-c .idea-pending span {
+  color: var(--c-gold);
 }

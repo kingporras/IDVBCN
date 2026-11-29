@@ -2394,6 +2394,8 @@ function getActiveMatch(now = Date.now()) {
 // hora del partido. Es la misma regla que public.match_ideas_opens_at() en Supabase.
 const IDEA_MAX_LENGTH = 300;
 const IDEA_CLOSED_MESSAGE = 'El partido ya ha empezado: las ideas están cerradas';
+const IDEA_STALE_MESSAGE = 'Tu idea ha cambiado en otro móvil: revísala y vuelve a guardar';
+const IDEA_HIDDEN_MESSAGE = 'Esta idea la ha quitado el staff: no se puede borrar';
 const IDEA_EXAMPLES = [
   'Presionar arriba los primeros 10 minutos',
   'Salir rápido por la banda izquierda',
@@ -2433,6 +2435,23 @@ function isMissingTableError(error) {
     || message.includes('could not find the table') || message.includes('does not exist');
 }
 
+// Lee las ideas de un partido sin tocar el estado de Home (la ficha del partido la usa aparte).
+async function fetchMatchIdeas(matchId) {
+  if (!supabaseClient || !isUuid(matchId)) return { rows: [], status: 'error' };
+  const { data, error } = await supabaseClient
+    .from('match_ideas')
+    .select('id,match_id,user_id,body,created_at,updated_at,hidden_at')
+    .eq('match_id', matchId)
+    .order('updated_at', { ascending: false });
+  if (error) {
+    const status = isMissingTableError(error) ? 'missing' : 'error';
+    if (status === 'error') console.error('[ideas] carga', error);
+    return { rows: [], status };
+  }
+  return { rows: data || [], status: 'ready' };
+}
+
+// Ideas del partido de Home (state.ideas). Solo escribe la carga más reciente.
 async function loadMatchIdeas(matchId) {
   if (!supabaseClient || !isUuid(matchId)) return;
   const ideas = state.ideas;
@@ -2441,20 +2460,20 @@ async function loadMatchIdeas(matchId) {
   if (ideas.matchId !== matchId) ideas.rows = null;
   ideas.matchId = matchId;
   ideas.status = 'loading';
-  const { data, error } = await supabaseClient
-    .from('match_ideas')
-    .select('id,match_id,user_id,body,created_at,updated_at,hidden_at')
-    .eq('match_id', matchId)
-    .order('updated_at', { ascending: false });
-  if (ideas.loadToken !== token) return; // llegó otra carga más reciente
-  if (error) {
-    ideas.rows = [];
-    ideas.status = isMissingTableError(error) ? 'missing' : 'error';
-    if (ideas.status === 'error') console.error('[ideas] carga', error);
-    return;
-  }
-  ideas.rows = data || [];
-  ideas.status = 'ready';
+  const { rows, status } = await fetchMatchIdeas(matchId);
+  if (state.ideas !== ideas || ideas.loadToken !== token) return; // otra carga más reciente o sesión cerrada
+  ideas.rows = rows;
+  ideas.status = status;
+}
+
+// Al cerrar sesión: nada de la cuenta anterior (borradores, ideas quitadas) pasa a la siguiente.
+function resetIdeasState() {
+  state.ideas = { matchId: null, rows: null, status: 'idle', drafts: {} };
+}
+
+// Al refrescar los datos (volver a la app): recargar las ideas sin vaciar la lista mientras tanto.
+function markIdeasStale() {
+  if (state.ideas.status !== 'missing') state.ideas.status = 'idle';
 }
 
 async function saveMyIdea(matchId, text) {
@@ -2479,6 +2498,11 @@ async function saveMyIdea(matchId, text) {
     delete state.ideas.drafts[matchId];
     return true;
   }
+  // Borrar y volver a escribir dejaría visible una idea que el staff ha quitado.
+  if (!body && mine?.hidden_at) {
+    showToast(IDEA_HIDDEN_MESSAGE, 'error');
+    return false;
+  }
   const table = supabaseClient.from('match_ideas');
   const request = !body
     ? table.delete().eq('id', mine.id).select('id')
@@ -2486,10 +2510,15 @@ async function saveMyIdea(matchId, text) {
       ? table.update({ body }).eq('id', mine.id).select('id')
       : table.insert({ match_id: matchId, user_id: userId, body }).select('id');
   const { data, error } = await request;
-  // Con RLS, cambiar o borrar fuera de plazo no da error: no toca ninguna fila.
+  // Con RLS, cambiar o borrar fuera de plazo no da error: no toca ninguna fila. Tampoco la
+  // toca si la idea cambió en otro móvil. Se recarga y el mensaje depende del plazo.
   if (error || !data?.length) {
     if (error) console.error('[ideas] guardar', error);
-    showToast(!error || isRlsPermissionError(error) ? IDEA_CLOSED_MESSAGE : 'No se pudo guardar la idea', 'error');
+    await loadMatchIdeas(matchId);
+    let message = 'No se pudo guardar la idea';
+    if (!isIdeasOpen(match) || (error && isRlsPermissionError(error))) message = IDEA_CLOSED_MESSAGE;
+    else if (!error || error.code === '23505') message = IDEA_STALE_MESSAGE;
+    showToast(message, 'error');
     return false;
   }
   delete state.ideas.drafts[matchId];
@@ -2532,8 +2561,10 @@ function formatIdeaTime(iso) {
   return date.toLocaleString('es-ES', { timeZone: 'Europe/Madrid', weekday: 'long', hour: '2-digit', minute: '2-digit' });
 }
 
-function renderIdeasBoard(match, { readOnly = false } = {}) {
-  if (!match || state.ideas.status === 'missing') {
+// options.rows / options.status: filas propias (la ficha del partido las carga aparte).
+function renderIdeasBoard(match, { readOnly = false, rows: ownRows = null, status: ownStatus = null } = {}) {
+  const status = ownStatus || state.ideas.status;
+  if (!match || status === 'missing') {
     return renderTacticalInsight(getFormationForMatch(match?.id), { compact: true, title: 'Plan de partido' });
   }
   const userId = getSessionUser()?.id;
@@ -2541,8 +2572,8 @@ function renderIdeasBoard(match, { readOnly = false } = {}) {
   const now = Date.now();
   const open = isIdeasOpen(match, now);
   const canWrite = !readOnly && open && Boolean(userId);
-  const loaded = state.ideas.matchId === match.id && Array.isArray(state.ideas.rows);
-  const rows = loaded ? state.ideas.rows : [];
+  const loaded = Array.isArray(ownRows) || (state.ideas.matchId === match.id && Array.isArray(state.ideas.rows));
+  const rows = Array.isArray(ownRows) ? ownRows : (loaded ? state.ideas.rows : []);
   const staff = isStaff();
   const mine = rows.find((row) => row.user_id === userId);
   const round = getMatchRound(match);
@@ -2559,14 +2590,21 @@ function renderIdeasBoard(match, { readOnly = false } = {}) {
         ${draft.trim() ? '' : `<p class="idea-examples">Ejemplos: «${escapeHtml(examples[1])}» · «${escapeHtml(examples[2])}»</p>`}
         <div class="idea-form__actions">
           <span id="ideaCount" class="idea-count">${ideaLength(draft)}/${IDEA_MAX_LENGTH}</span>
-          <button type="button" class="btn btn-primary" data-action="idea-save" data-match-id="${match.id}">Guardar</button>
+          <button type="button" class="btn btn-primary" data-action="idea-save" data-match-id="${match.id}" ${loaded ? '' : 'disabled'}>Guardar</button>
         </div>
       </div>`;
+  } else if (!readOnly) {
+    // Cerrado con algo escrito sin guardar: que se pueda leer y copiar.
+    const pending = String(state.ideas.drafts[match.id] || '').trim();
+    const mineBody = rows.find((row) => row.user_id === userId)?.body || '';
+    if (pending && pending !== mineBody.trim()) {
+      form = `<div class="idea-pending"><span>Tu texto sin guardar</span><p class="idea-text">${escapeHtml(pending)}</p></div>`;
+    }
   }
 
   let list;
-  if (!loaded && state.ideas.status !== 'error') list = '<p class="muted idea-empty">Cargando ideas…</p>';
-  else if (state.ideas.status === 'error' && state.ideas.matchId === match.id) list = '<p class="muted idea-empty">No se pudieron cargar las ideas.</p>';
+  if (!loaded && status !== 'error') list = '<p class="muted idea-empty">Cargando ideas…</p>';
+  else if (status === 'error' && (ownStatus || state.ideas.matchId === match.id)) list = '<p class="muted idea-empty">No se pudieron cargar las ideas.</p>';
   else if (!rows.length) list = `<p class="muted idea-empty">${canWrite ? 'Todavía no hay ideas. ¡Sé el primero!' : 'No hay ideas para este partido.'}</p>`;
   else {
     list = `<ul class="idea-list">${rows.map((row) => {
@@ -2609,13 +2647,23 @@ function renderIdeasBoard(match, { readOnly = false } = {}) {
 function renderHomeIdeas(match, { force = false } = {}) {
   const container = $('homeTacticalPlan');
   if (!container) return;
-  if (!force && document.activeElement?.id === 'ideaInput' && container.contains(document.activeElement)) return;
+  if (!force && document.activeElement?.id === 'ideaInput' && container.contains(document.activeElement)) {
+    // Se repinta al salir del cuadro (por ejemplo, cuando terminan de cargar las ideas).
+    state.ideas.pendingRender = match;
+    return;
+  }
+  state.ideas.pendingRender = null;
   if (!match || !isUuid(match.id)) {
     container.innerHTML = renderTacticalInsight(getFormationForMatch(match?.id), { compact: true, title: 'Plan de partido' });
     return;
   }
   container.innerHTML = renderIdeasBoard(match);
   const input = $('ideaInput');
+  input?.addEventListener('blur', () => {
+    const pending = state.ideas.pendingRender;
+    // Si el foco va al botón Guardar, su clic ya repinta; así no se pierde el clic.
+    if (pending) setTimeout(() => { if (document.activeElement?.id !== 'ideaInput' && state.ideas.pendingRender) renderHomeIdeas(pending); }, 250);
+  });
   input?.addEventListener('input', () => {
     state.ideas.drafts[match.id] = input.value;
     const counter = $('ideaCount');
@@ -4576,6 +4624,7 @@ async function refreshSessionData(options = {}) {
     state.teamStats.attendanceStatus = 'idle';
     state.teamStats.attendanceByPlayerId = null;
     state.homeAttendanceSummary = { matchId: null, status: 'idle', counts: null };
+    markIdeasStale();
 
     await hydrateSessionData();
     renderAll();
@@ -5187,14 +5236,15 @@ function renderMatchModalContent(match) {
 
   if (tab === 'plan') {
     // Consejos de la formación y, debajo, las ideas del equipo para ese partido (solo lectura).
-    const renderPlan = () => {
+    // Carga sus propias filas: así no se cruza con el tablero de Home.
+    const renderPlan = (ideas) => {
       $('modalSummary').innerHTML = renderTacticalInsight(formation, { title: 'Plan táctico del partido' })
-        + renderIdeasBoard(match, { readOnly: true });
+        + renderIdeasBoard(match, { readOnly: true, rows: ideas?.rows ?? null, status: ideas?.status ?? 'loading' });
     };
-    renderPlan();
-    if (supabaseClient && isUuid(match.id) && state.ideas.matchId !== match.id) {
-      Promise.all([loadMatchIdeas(match.id), ensureStaffProfiles()]).then(() => {
-        if ($('matchModal')?.open && state.matchModal.matchId === match.id && state.matchModal.tab === 'plan') renderPlan();
+    renderPlan(null);
+    if (supabaseClient && isUuid(match.id)) {
+      Promise.all([fetchMatchIdeas(match.id), ensureStaffProfiles()]).then(([ideas]) => {
+        if ($('matchModal')?.open && state.matchModal.matchId === match.id && state.matchModal.tab === 'plan') renderPlan(ideas);
       });
     }
     return;
@@ -5309,6 +5359,7 @@ function applyAuthUI(session) {
 
   if (!loggedIn) {
     state.profile = null;
+    resetIdeasState();
     state.profileStatus = 'loading';
     state.profileFetchErrorMessage = '';
     state.pendingMatches = [];
