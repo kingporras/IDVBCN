@@ -114,7 +114,8 @@ const OFFICIAL_LINKS = {
 
 // Jornadas de la liga 2026-27 (18 jornadas, 9 equipos). El Inter descansa en J5 y J14.
 // Cada partido toma su jornada por fecha (±3 días); no se guarda en Supabase.
-// J14 no tiene fecha confirmada: va entre J13 (11/12) y J15 (08/01).
+// J14 está suspendida (la liga no la va a jugar): se muestra como «J14 · Suspendida».
+// Su fecha solo sirve para ordenarla entre J13 (11/12) y J15 (08/01).
 const LEAGUE_ROUNDS = [
   { round: 1, date: '2026-09-18' },
   { round: 2, date: '2026-09-25' },
@@ -129,7 +130,7 @@ const LEAGUE_ROUNDS = [
   { round: 11, date: '2026-11-27' },
   { round: 12, date: '2026-12-04' },
   { round: 13, date: '2026-12-11' },
-  { round: 14, date: '2026-12-18', rest: true, dateUnconfirmed: true },
+  { round: 14, date: '2026-12-18', rest: true, suspended: true },
   { round: 15, date: '2027-01-08' },
   { round: 16, date: '2027-01-15' },
   { round: 17, date: '2027-01-22' },
@@ -1400,9 +1401,9 @@ function renderHomeClubPulse(nextMatch) {
   const container = $('homeClubPulse');
   if (!container) return;
   const seed = `${state.clubMessageSeed}:${nextMatch?.id || 'general'}`;
+  // Diseño 2026: sin escudo en esta tarjeta (ya está en el fondo y en la barra).
   container.innerHTML = `
     <div class="club-pulse">
-      <img src="escudo.png" alt="Escudo del Inter de Verdun" />
       <div>
         <span>Mensaje del club</span>
         <strong>${escapeHtml(getClubMessage(seed))}</strong>
@@ -1427,13 +1428,32 @@ function renderHomeAttendanceSummary(nextMatch) {
     container.innerHTML = '<span class="muted">Convocatoria cargando...</span>';
     return;
   }
+  // Diseño 2026: cuatro cuadros de color (cifra y texto) y debajo coche y cierre.
+  const tile = (value, label, kind) => `<span class="home-att-tile is-${kind}"><strong>${value}</strong>${label}</span>`;
+  const notes = [];
+  if (counts.cars != null) notes.push(`${counts.cars} en coche`);
+  const closeText = getHomeAttendanceCloseText(nextMatch);
+  if (closeText) notes.push(closeText);
   container.innerHTML = `
-    <span>${counts.yes} voy</span>
-    <span>${counts.maybe} dudas</span>
-    <span>${counts.no} no voy</span>
-    <span>${counts.pending} pendientes</span>
-    ${counts.cars == null ? '' : `<span>${counts.cars} en coche</span>`}
+    <div class="home-att-tiles">
+      ${tile(counts.yes, 'Voy', 'yes')}
+      ${tile(counts.maybe, 'Dudas', 'maybe')}
+      ${tile(counts.no, 'No voy', 'no')}
+      ${tile(counts.pending, 'Pendientes', 'pending')}
+    </div>
+    ${notes.length ? `<p class="home-att-note">${escapeHtml(notes.join(' · '))}</p>` : ''}
   `;
+}
+
+// «Cierra el jueves a las 23:59» (hora de Madrid) o «Convocatoria cerrada».
+function getHomeAttendanceCloseText(match) {
+  if (!match) return '';
+  if (!isAttendanceOpen(match)) return 'Convocatoria cerrada';
+  const deadline = getAttendanceDeadline(match);
+  if (!deadline || Number.isNaN(deadline.getTime())) return '';
+  const weekday = deadline.toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid', weekday: 'long' });
+  const time = deadline.toLocaleTimeString('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' });
+  return `Cierra el ${weekday} a las ${time}`;
 }
 
 async function maybeLoadHomeAttendanceSummary(matchId) {
@@ -1545,28 +1565,13 @@ function getTeamLogo(teamName) {
   const normalized = String(teamName || 'Rival').trim();
   const lower = normalized.toLowerCase();
   const isInter = lower.includes('inter') || lower === 'inter de verdun';
-  if (isInter) return 'escudo.png';
+  if (isInter) return 'escudo-2026.png';
   const initials = getTeamInitials(normalized);
-  const palettes = [
-    ['#163f65', '#4da3ff'],
-    ['#0f4c5c', '#5ed3b5'],
-    ['#4c3f91', '#9b8cff'],
-    ['#5a3d12', '#d4af37'],
-    ['#7a2443', '#ff7aaa'],
-    ['#204b2d', '#6ed08d']
-  ];
-  const palette = palettes[Math.abs(hashString(normalized)) % palettes.length];
+  // Diseño 2026: rivales en círculo oscuro con borde y siglas doradas (como la referencia).
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
-      <defs>
-        <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="${palette[0]}"/>
-          <stop offset="100%" stop-color="${palette[1]}"/>
-        </linearGradient>
-      </defs>
-      <rect width="160" height="160" rx="80" fill="url(#g)"/>
-      <circle cx="80" cy="80" r="68" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="6"/>
-      <text x="80" y="94" text-anchor="middle" font-family="Arial, sans-serif" font-size="52" font-weight="800" fill="#fff">${initials}</text>
+      <circle cx="80" cy="80" r="75" fill="#1E1E1E" stroke="#D9B44A" stroke-width="6"/>
+      <text x="80" y="96" text-anchor="middle" font-family="Arial, sans-serif" font-size="52" font-weight="800" fill="#F0CF6B">${initials}</text>
     </svg>
   `.trim();
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
@@ -1621,11 +1626,17 @@ function renderMatchdayCard(match, options = {}) {
   const display = getMatchDisplay(match);
   const compact = Boolean(options.compact);
   const round = getMatchRound(match);
+  const side = match.home ? 'Casa' : 'Fuera';
+  // Home (diseño 2026): una sola etiqueta «J12 · Fuera»; el título de la tarjeta ya dice
+  // si es el próximo partido o el de la jornada.
+  const top = options.hero
+    ? `<span>${round ? `J${round} · ` : ''}${escapeHtml(side)}</span>`
+    : `<span>${round ? `J${round} · ` : ''}${escapeHtml(display.status)}</span>
+        <small>${escapeHtml(side)}</small>`;
   return `
-    <div class="matchday-card ${compact ? 'matchday-card--compact' : ''}">
+    <div class="matchday-card ${compact ? 'matchday-card--compact' : ''} ${options.hero ? 'matchday-card--hero' : ''}">
       <div class="matchday-card__top">
-        <span>${round ? `J${round} · ` : ''}${escapeHtml(display.status)}</span>
-        <small>${escapeHtml(match.home ? 'Casa' : 'Fuera')}</small>
+        ${top}
       </div>
       <div class="matchday-card__teams">
         ${renderTeamIdentity(display.localTeam, 'is-local')}
@@ -2274,7 +2285,7 @@ function renderClubHonours() {
   container.innerHTML = `
     <section class="honours-showcase">
       <div class="honours-showcase__hero">
-        <img src="escudo.png" alt="Escudo del Inter de Verdun" />
+        <img src="escudo-2026.png" alt="Escudo del Inter de Verdun" />
         <div>
           <span>Palmarés del Club</span>
           <h3>De competir a dominar Canyelles.</h3>
@@ -2539,7 +2550,14 @@ function route() {
   const view = isAdminHash ? (adminEnabled ? 'admin' : 'home') : hash;
 
   document.querySelectorAll('.view').forEach((el) => el.classList.toggle('active', el.dataset.view === view));
-  document.querySelectorAll('.bottom-nav a').forEach((el) => el.classList.toggle('active', el.dataset.tab === view));
+  document.querySelectorAll('.bottom-nav a').forEach((el) => {
+    const isActive = el.dataset.tab === view;
+    el.classList.toggle('active', isActive);
+    if (isActive) el.setAttribute('aria-current', 'page');
+    else el.removeAttribute('aria-current');
+  });
+  // En Home la cabecera deja libre la parte de arriba para que se vea el escudo del fondo.
+  $('app')?.classList.toggle('is-home', view === 'home');
 }
 
 function renderHome() {
@@ -2584,7 +2602,7 @@ function renderHome() {
   renderHomeLastMatch();
   renderHomeFeaturedPlayer();
 
-  if ($('homeMatchCard')) $('homeMatchCard').innerHTML = renderMatchdayCard(nextMatch);
+  if ($('homeMatchCard')) $('homeMatchCard').innerHTML = renderMatchdayCard(nextMatch, { hero: true });
   $('nextMatchText').textContent = nextMatch ? `vs ${nextMatch.rival}` : 'Sin partido próximo';
   if ($('nextMatchMeta')) {
     $('nextMatchMeta').textContent = nextMatch
@@ -2836,9 +2854,19 @@ function renderCalendario() {
 
   $('calendarList').innerHTML = items.map(({ match: m, rest }) => {
     if (rest) {
-      const when = rest.dateUnconfirmed
-        ? 'Fecha por confirmar'
-        : new Date(roundDateMs(rest)).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+      // Jornada suspendida por la liga: sin fecha, solo «J14 · Suspendida».
+      if (rest.suspended) {
+        return `
+        <li class="calendar-rest is-suspended">
+          <span class="calendar-rest__round">J${rest.round}</span>
+          <div>
+            <strong>J${rest.round} · Suspendida</strong>
+            <small>El Inter no juega esta jornada</small>
+          </div>
+        </li>
+      `;
+      }
+      const when = new Date(roundDateMs(rest)).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
       return `
         <li class="calendar-rest">
           <span class="calendar-rest__round">J${rest.round}</span>
@@ -4406,6 +4434,18 @@ function loadImage(src) {
   });
 }
 
+// Dibuja la imagen entera dentro de la caja sin deformarla (como object-fit: contain).
+// El escudo 2026 lleva las estrellas arriba: si no fuera cuadrado, no se recorta.
+function drawImageContain(ctx, img, x, y, width, height) {
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  if (!iw || !ih) return;
+  const scale = Math.min(width / iw, height / ih);
+  const w = iw * scale;
+  const h = ih * scale;
+  ctx.drawImage(img, x + (width - w) / 2, y + (height - h) / 2, w, h);
+}
+
 function drawRoundedRect(ctx, x, y, width, height, radius) {
   const r = Math.min(radius, width / 2, height / 2);
   ctx.beginPath();
@@ -4528,10 +4568,10 @@ async function generateInstagramPoster(matchId) {
     console.warn('[poster] no se pudo cargar fondo.svg', error);
   }
   try {
-    crestImg = await loadImage('escudo.png');
+    crestImg = await loadImage('escudo-2026.png');
   } catch (error) {
     imageLoadFailed = true;
-    console.warn('[poster] no se pudo cargar escudo.png', error);
+    console.warn('[poster] no se pudo cargar escudo-2026.png', error);
   }
 
   ctx.fillStyle = '#f6f9fc';
@@ -4546,7 +4586,7 @@ async function generateInstagramPoster(matchId) {
   if (crestImg) {
     ctx.save();
     ctx.globalAlpha = 0.04;
-    ctx.drawImage(crestImg, 690, 750, 320, 320);
+    drawImageContain(ctx, crestImg, 690, 750, 320, 320);
     ctx.restore();
   }
 
@@ -4564,7 +4604,7 @@ async function generateInstagramPoster(matchId) {
     ctx.save();
     ctx.shadowColor = 'rgba(19,50,79,0.15)';
     ctx.shadowBlur = 16;
-    ctx.drawImage(crestImg, 90, 82, 132, 132);
+    drawImageContain(ctx, crestImg, 90, 82, 132, 132);
     ctx.restore();
   }
 

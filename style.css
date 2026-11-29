@@ -2540,25 +2540,20 @@ html.theme-c {
   color-scheme: dark;
 }
 
+/* Fondo 2026 en toda la app: arriba, centrado, al ancho de la columna de la app y
+   desplazándose con la página (sin «fixed», que iOS no soporta bien). El escudo ya va
+   dentro del fondo, así que no hay marca de agua aparte. */
 html.theme-c body {
-  background: var(--c-bg);
+  background: #0C0A0D url("fondo-2026.jpg") center top / 100% auto no-repeat;
   color: var(--c-text);
   font-family: Manrope, system-ui, -apple-system, sans-serif;
   font-size: 15px;
 }
 
-html.theme-c body::before {
-  content: "";
-  position: fixed;
-  top: 64px;
-  left: 50%;
-  z-index: 0;
-  width: 340px;
-  height: 340px;
-  margin-left: -170px;
-  background: url("escudo.png") center / contain no-repeat;
-  opacity: .06;
-  pointer-events: none;
+@media (min-width: 461px) {
+  html.theme-c body {
+    background-size: 460px auto;
+  }
 }
 
 html.theme-c .app-shell,
@@ -3140,4 +3135,371 @@ html.theme-c .car-question__options button.is-selected {
 html.theme-c .staff-car-tag {
   background: #3A2F10;
   color: #F0CF6B;
+}
+
+/* =====================================================================
+   Diseño 2026 · fondo con escudo y escudo nuevo (escudo-2026.png)
+   ===================================================================== */
+
+/* El fondo 2026 se ve detrás de la app: la columna ya no tiene fondo propio
+   (el claro del estilo antiguo lo tapaba y dejaba una franja clara a los lados). */
+html.theme-c .app-shell {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Home (referencia de diseño): la parte de arriba queda libre para ver el escudo
+   del fondo. Título y saludo centrados debajo; «Salir» arriba a la derecha.
+   El escudo del fondo termina al ~41 % del ancho de la imagen. */
+html.theme-c .app-shell.is-home .topbar {
+  position: relative;
+  top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: calc(min(100vw, 460px) * 0.41) 14px 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  text-align: center;
+}
+
+html.theme-c .app-shell.is-home .topbar-logo {
+  display: none;
+}
+
+html.theme-c .app-shell.is-home .topbar strong {
+  font-size: 30px;
+  letter-spacing: 1.5px;
+  line-height: 1;
+  color: var(--c-gold-hi);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, .6);
+}
+
+html.theme-c .app-shell.is-home .topbar p {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-text-2);
+}
+
+html.theme-c .app-shell.is-home #logoutBtn {
+  position: absolute;
+  top: calc(14px + env(safe-area-inset-top));
+  right: 14px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid rgba(217, 180, 74, .5);
+  background: rgba(8, 8, 8, .6);
+  color: var(--c-text);
+  font-weight: 700;
+}
+
+/* Escudo 2026: transparente y con las estrellas arriba. Sin el círculo blanco
+   del escudo antiguo y siempre entero (contain), nunca recortado. */
+html.theme-c img[src$="escudo-2026.png"] {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  object-fit: contain;
+}
+
+/* Login: igual que Home, reserva arriba el hueco del escudo del fondo y centra la
+   tarjeta en el espacio que queda (en pantallas bajas no lo tapa). */
+html.theme-c .login-screen {
+  padding-top: calc(min(100vw, 460px) * 0.41 + 12px);
+}
+
+/* =====================================================================
+   Diseño 2026 · referencia de Home (referencia-diseno-franjas.html)
+   ===================================================================== */
+
+/* Tarjetas: negro translúcido con borde dorado (deja intuir el fondo) */
+html.theme-c .card,
+html.theme-c .header-pill {
+  border-color: rgba(217, 180, 74, .45);
+  background: rgba(8, 8, 8, .86);
+}
+
+html.theme-c .card {
+  border-radius: 22px;
+}
+
+/* Barra inferior: iconos de línea, «Club» con el escudo y raya roja en la activa.
+   Columnas iguales para las pestañas visibles (sin hueco si no hay Staff). */
+html.theme-c .bottom-nav {
+  width: min(436px, calc(100% - 24px));
+  height: 70px;
+  padding: 0;
+  gap: 0;
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid rgba(217, 180, 74, .45);
+  border-radius: 22px;
+  background: #0A0A0A;
+  backdrop-filter: none;
+}
+
+html.theme-c .bottom-nav a {
+  position: relative;
+  min-height: 0;
+  gap: 3px;
+  align-items: center;
+  border-radius: 0;
+  color: #C9C3B4;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+html.theme-c .bottom-nav a.active,
+html.theme-c .bottom-nav a.active.admin-tab {
+  color: #F0CF6B;
+  font-weight: 800;
+}
+
+html.theme-c .bottom-nav a.active::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 28px;
+  height: 3px;
+  margin-left: -14px;
+  border-radius: 0 0 3px 3px;
+  background: #C8141F;
+}
+
+html.theme-c .bottom-nav .nav-ico {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+}
+
+html.theme-c .bottom-nav .nav-crest {
+  width: 28px;
+  height: 28px;
+  margin: -2px 0;
+}
+
+html.theme-c main {
+  padding-bottom: calc(100px + env(safe-area-inset-bottom));
+}
+
+/* Partido de Home: una sola pieza. Título a la izquierda y etiqueta roja
+   «J12 · FUERA» a la derecha; VS en rojo; franja dorada abajo con fecha y campo. */
+html.theme-c .home-hero {
+  position: relative;
+  overflow: hidden;
+  padding: 14px 16px 0;
+}
+
+html.theme-c .home-hero .section-title {
+  margin: 0;
+  padding-right: 110px;
+  font-size: 24px;
+  letter-spacing: 1px;
+  color: var(--c-gold-hi);
+}
+
+html.theme-c .home-hero #nextMatchText,
+html.theme-c .home-hero #nextMatchMeta,
+html.theme-c .home-hero #homePendingHint:empty {
+  display: none;
+}
+
+html.theme-c .home-hero #homePendingHint {
+  display: block;
+  padding: 8px 0 12px;
+}
+
+html.theme-c .matchday-card--hero {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+html.theme-c .matchday-card--hero .matchday-card__top {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  margin: 0;
+}
+
+html.theme-c .matchday-card--hero .matchday-card__top span {
+  min-height: 0;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #C8141F;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+html.theme-c .matchday-card--hero .matchday-card__teams {
+  padding: 18px 4px 10px;
+}
+
+html.theme-c .matchday-card--hero .team-identity img {
+  width: 64px;
+  height: 64px;
+}
+
+html.theme-c .matchday-card--hero .team-identity img[src$="escudo-2026.png"] {
+  width: 68px;
+  height: 68px;
+}
+
+html.theme-c .matchday-card--hero .team-identity strong {
+  color: var(--c-text);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+html.theme-c .matchday-card--hero .matchday-card__score {
+  min-width: 0;
+  min-height: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #C8141F;
+  font-size: 40px;
+  line-height: 1;
+}
+
+html.theme-c .matchday-card--hero .matchday-card__meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 -16px;
+  padding: 10px 16px;
+  background: rgba(217, 180, 74, .12);
+  color: var(--c-text-2);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* Escudos de equipo sin el aro blanco del estilo antiguo */
+html.theme-c .team-identity img {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Botones: «Confirmar asistencia» en rojo y «Actualizar app» al lado, sin tarjeta */
+html.theme-c .home-cta-card {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+html.theme-c .home-actions {
+  display: flex;
+  gap: 10px;
+}
+
+html.theme-c .home-cta {
+  flex: 1 1 auto;
+  min-height: 52px;
+  border-radius: 16px;
+  background: #C8141F;
+  box-shadow: 0 6px 18px rgba(200, 20, 31, .45);
+  font-size: 16px;
+}
+
+html.theme-c .home-update-btn {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 52px;
+  padding: 0 16px;
+  border: 1px solid rgba(217, 180, 74, .45);
+  border-radius: 16px;
+  background: rgba(8, 8, 8, .86);
+  color: var(--c-text);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* Mensaje del club y resumen de la convocatoria */
+html.theme-c .home-club-pulse-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+}
+
+html.theme-c .home-club-pulse-card .club-pulse {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+html.theme-c .home-club-pulse-card .club-pulse span {
+  color: var(--c-gold);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+}
+
+html.theme-c .home-club-pulse-card .club-pulse strong {
+  color: var(--c-text);
+  font-size: 17px;
+  font-weight: 800;
+}
+
+html.theme-c .home-attendance-summary {
+  display: block;
+  margin: 0;
+}
+
+html.theme-c .home-att-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+html.theme-c .home-attendance-summary .home-att-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+  padding: 8px 0;
+  border: 0;
+  border-radius: 14px;
+  color: var(--c-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+html.theme-c .home-att-tile strong {
+  font-family: "Bebas Neue", Manrope, sans-serif;
+  font-size: 26px;
+  font-weight: 400;
+  line-height: 1;
+}
+
+html.theme-c .home-attendance-summary .home-att-tile.is-yes { background: #1B3A1F; }
+html.theme-c .home-att-tile.is-yes strong { color: #8FE39B; }
+html.theme-c .home-attendance-summary .home-att-tile.is-maybe { background: #3A3215; }
+html.theme-c .home-att-tile.is-maybe strong { color: #F0CF6B; }
+html.theme-c .home-attendance-summary .home-att-tile.is-no { background: #3D1316; }
+html.theme-c .home-att-tile.is-no strong { color: #FF9A9F; }
+html.theme-c .home-attendance-summary .home-att-tile.is-pending { background: #262626; }
+html.theme-c .home-att-tile.is-pending strong { color: var(--c-text); }
+
+html.theme-c .home-att-note {
+  margin: 12px 0 0;
+  color: var(--c-text-2);
+  font-size: 12px;
+}
+
+/* Calendario: cada partido es un botón y la regla general de botones lo dejaba en
+   píldora (999px), recortando «J1 · Finalizado», «Fuera» y la fecha. Esquinas de tarjeta. */
+html.theme-c .calendar-match__button {
+  border-radius: 22px;
 }

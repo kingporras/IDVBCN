@@ -40,8 +40,8 @@ El rol de la cuenta va en `profiles.role`.
 | Staff · Cuotas | Sí | No | No |
 
 - **porras es el admin de la app** y tiene acceso a todo.
-- Karlos y Supi pasan a `coach` con `supabase_20261204_entrenadores_coach.sql`, que se aplica
-  después de publicar la v24 (hasta entonces siguen como `admin`).
+- Karlos y Supi son `coach` desde el 29/11 (`supabase_20261204_entrenadores_coach.sql`, aplicado
+  después de publicar la v24).
 - En Supabase: `is_staff()` (admin o entrenador) protege alineaciones, convocatoria ajena, actas
   y cierres; `is_admin()` / `is_admin_user()` protegen plantilla y cuotas.
 - MVP: nadie se vota a sí mismo; los entrenadores votan, pero no se les puede votar; las bajas
@@ -54,7 +54,8 @@ El rol de la cuenta va en `profiles.role`.
   jugador destacado, alineación publicada, último partido, estadísticas y top MVP.
 - **Convocatoria:** Voy / Duda / No voy por partido, agrupado en entrenadores, porteros y
   jugadores; pregunta «¿Vienes en coche?»; hora de cierre visible.
-- **Calendario:** partidos y jornadas de descanso, con filtros y ficha de cada partido.
+- **Calendario:** partidos y jornadas sin partido, con filtros y ficha de cada partido. La J5
+  es descanso del Inter y la J14 sale como «J14 · Suspendida» (la liga no la va a jugar).
 - **Club:** estadísticas globales, palmarés, ranking, plantilla, rivales y enlaces a la liga oficial.
 - **MVP:** votación del partido (abre por defecto el último jugado) y ranking total.
 - **Staff** (solo admin y entrenadores), con su propia ruta por pestaña:
@@ -91,10 +92,16 @@ El rol de la cuenta va en `profiles.role`.
 
 ## Estilo (C · Vitrina dorada)
 
-Fondo negro `#070707`, dorado como color principal y rojo solo para el botón principal y los
-avisos. Bebas Neue para títulos y números, Manrope para el texto. El escudo es el original, con
-sus dos estrellas, y solo se usa tal cual (también como marca de agua). Botones táctiles de 44 px
-como mínimo y zonas seguras del iPhone.
+Dorado como color principal y rojo solo para el botón principal y los avisos. Bebas Neue para
+títulos y números, Manrope para el texto. Botones táctiles de 44 px como mínimo y zonas seguras
+del iPhone.
+
+- **Fondo 2026** (`fondo-2026.jpg`): fondo de toda la app sobre `#0C0A0D`, arriba, centrado y al
+  ancho de la columna de la app; se desplaza con la página. Lleva el escudo dentro, así que en
+  Home y en el inicio de sesión la parte de arriba queda libre para verlo.
+- **Escudo 2026** (`escudo-2026.png`, transparente, con dos estrellas): en el inicio de sesión,
+  la cabecera, Home, los partidos, Club, el palmarés y el cartel de Instagram. Siempre entero
+  (`object-fit: contain`) y sin círculo detrás. Iconos de la app: `icon-192.png` e `icon-512.png`.
 
 ## Base de datos (resumen)
 
@@ -113,7 +120,7 @@ como mínimo y zonas seguras del iPhone.
 
 1. Rama nueva desde `main` y pull request; nunca push directo a `main`.
 2. Cada cambio de HTML, CSS o JS sube la versión de caché (`service-worker.js` y los `?v=` de
-   `index.html`; ahora **v24**). Los móviles se actualizan con «Actualizar app».
+   `index.html`; ahora **v25**). Los móviles se actualizan con «Actualizar app».
 3. Cada cambio en Supabase va en `supabase_AAAAMMDD_tema.sql` (reejecutable), con su
    `_rollback.sql` y copia CSV previa de las tablas afectadas en `IDVBCN-backups/`. Primero el
    SQL (solo añade cosas) y después el código.
@@ -137,13 +144,9 @@ como mínimo y zonas seguras del iPhone.
 | 5b · Permisos de staff | kingporras/IDVBCN#48 | `is_staff()`, cierre de convocatoria, autoría de alineación, cierre del MVP |
 | 5c + 6 · Staff y estilo C | kingporras/IDVBCN#49 | Pantalla Staff de 4 pestañas y estilo C, primero solo con `?beta=1` |
 | 7 + 8 · Coche y jornada | kingporras/IDVBCN#50 | «¿Vienes en coche?», partido activo automático y ventana del MVP |
-| Puesta en marcha + 9 · Limpieza | rama `fase-8-9-puesta-en-marcha-limpieza` | Staff y estilo C para todos, Admin antiguo retirado, Karlos y Supi a `coach`, `data.json` fuera de la caché, este dossier |
+| Puesta en marcha + 9 · Limpieza | kingporras/IDVBCN#51 | Staff y estilo C para todos, Admin antiguo retirado, Karlos y Supi a `coach`, `data.json` fuera de la caché, este dossier |
+| Diseño 2026 + decisiones del club | kingporras/IDVBCN#52 | Fondo y escudo 2026, Home y barra como la referencia, iconos de la app, J14 suspendida |
 
-## Pendiente y fuera de alcance
+## Notas
 
-- Fecha de la jornada 14 sin confirmar por la liga.
-- **D20:** pasar las cuentas a un dominio propio (los emails actuales son de Gmail y no son de
-  los jugadores). Se planifica aparte.
-- **Seguridad C1, C2, C3 y M8:** registradas en la auditoría del 28/11 y no ejecutadas por
-  decisión del club. Mientras tanto, no usar nunca la recuperación de contraseña por email.
 - `data.json` sigue en el repositorio con datos antiguos, pero la app no lo usa ni lo guarda en caché.
