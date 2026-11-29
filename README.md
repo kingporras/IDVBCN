@@ -31,23 +31,18 @@ SQL existente:
 
 Para activar los módulos nuevos de plataforma, pega **todo** `supabase_platform_modules_schema.sql` en el SQL Editor de Supabase y ejecútalo una sola vez. Es idempotente y usa RLS:
 - Pagos: solo admin puede leer/escribir.
-- Inter TV, medios de jugador y palmarés: jugadores autenticados pueden leer; solo admin escribe.
-- IA generada: solo admin.
+- Palmarés: jugadores autenticados pueden leer; solo admin escribe.
 
-## HeyGen y Hugging Face
-
-HeyGen queda preparado como capa opcional manual: el admin puede generar/copiar guiones y pegar una URL de vídeo. No hay llamadas automáticas a la API.
-
-Hugging Face queda como módulo preparado con fallback local. Si se conecta en el futuro, el token debe vivir en una variable de entorno de una Supabase Edge Function o backend seguro, nunca en el JavaScript público de GitHub Pages.
+Inter TV e Inter AI se retiraron de la app (paso 5 del prompt maestro, D6). Sus tablas (`inter_tv_assets`, `player_media` y la de contenido IA) se conservan en Supabase, pero la app ya no las lee ni las escribe.
 
 ## Smoke test recomendado
 
 - Login jugador y login admin.
-- Home: próximo partido, actualizar app, mensaje, Inter TV, jugador destacado, último partido.
+- Home: próximo partido, actualizar app, mensaje, jugador destacado, último partido.
 - Convocatoria: Voy, Duda y No voy.
 - Calendario: filtros y modal de partido.
 - Club: estadísticas, palmarés, ranking, plantilla, rivales y enlaces oficiales.
 - MVP: voto, ranking, podio y último MVP.
-- Admin: acta, alineación, imagen convocatoria, Inter TV, Inter AI y pagos.
+- Admin: acta, alineación, imagen convocatoria, plantilla y pagos.
 - Generar imagen convocatoria PNG.
 - Recargar app con service worker activo.
