@@ -1,10 +1,10 @@
-const CACHE_NAME = 'inter-app-cache-v23';
+const CACHE_NAME = 'inter-app-cache-v24';
+// data.json ya no se usa (los datos vienen de Supabase): fuera de la caché (paso 9).
 const APP_ASSETS = [
   './',
   'index.html',
-  'style.css?v=23',
-  'script.js?v=23',
-  'data.json',
+  'style.css?v=24',
+  'script.js?v=24',
   'manifest.json',
   'escudo.png',
   'fondo.svg'
