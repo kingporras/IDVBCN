@@ -2540,25 +2540,20 @@ html.theme-c {
   color-scheme: dark;
 }
 
+/* Fondo 2026 en toda la app: arriba, centrado, al ancho de la columna de la app y
+   desplazándose con la página (sin «fixed», que iOS no soporta bien). El escudo ya va
+   dentro del fondo, así que no hay marca de agua aparte. */
 html.theme-c body {
-  background: var(--c-bg);
+  background: #0C0A0D url("fondo-2026.jpg") center top / 100% auto no-repeat;
   color: var(--c-text);
   font-family: Manrope, system-ui, -apple-system, sans-serif;
   font-size: 15px;
 }
 
-html.theme-c body::before {
-  content: "";
-  position: fixed;
-  top: 64px;
-  left: 50%;
-  z-index: 0;
-  width: 340px;
-  height: 340px;
-  margin-left: -170px;
-  background: url("escudo.png") center / contain no-repeat;
-  opacity: .06;
-  pointer-events: none;
+@media (min-width: 461px) {
+  html.theme-c body {
+    background-size: 460px auto;
+  }
 }
 
 html.theme-c .app-shell,
@@ -3140,4 +3135,80 @@ html.theme-c .car-question__options button.is-selected {
 html.theme-c .staff-car-tag {
   background: #3A2F10;
   color: #F0CF6B;
+}
+
+/* =====================================================================
+   Diseño 2026 · fondo con escudo y escudo nuevo (escudo-2026.png)
+   ===================================================================== */
+
+/* El fondo 2026 se ve detrás de la app: la columna ya no tiene fondo propio
+   (el claro del estilo antiguo lo tapaba y dejaba una franja clara a los lados). */
+html.theme-c .app-shell {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Home (referencia de diseño): la parte de arriba queda libre para ver el escudo
+   del fondo. Título y saludo centrados debajo; «Salir» arriba a la derecha.
+   El escudo del fondo termina al ~41 % del ancho de la imagen. */
+html.theme-c .app-shell.is-home .topbar {
+  position: relative;
+  top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: calc(min(100vw, 460px) * 0.41) 14px 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  text-align: center;
+}
+
+html.theme-c .app-shell.is-home .topbar-logo {
+  display: none;
+}
+
+html.theme-c .app-shell.is-home .topbar strong {
+  font-size: 30px;
+  letter-spacing: 1.5px;
+  line-height: 1;
+  color: var(--c-gold-hi);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, .6);
+}
+
+html.theme-c .app-shell.is-home .topbar p {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-text-2);
+}
+
+html.theme-c .app-shell.is-home #logoutBtn {
+  position: absolute;
+  top: calc(14px + env(safe-area-inset-top));
+  right: 14px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid rgba(217, 180, 74, .5);
+  background: rgba(8, 8, 8, .6);
+  color: var(--c-text);
+  font-weight: 700;
+}
+
+/* Escudo 2026: transparente y con las estrellas arriba. Sin el círculo blanco
+   del escudo antiguo y siempre entero (contain), nunca recortado. */
+html.theme-c img[src$="escudo-2026.png"] {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  object-fit: contain;
+}
+
+/* Login: igual que Home, reserva arriba el hueco del escudo del fondo y centra la
+   tarjeta en el espacio que queda (en pantallas bajas no lo tapa). */
+html.theme-c .login-screen {
+  padding-top: calc(min(100vw, 460px) * 0.41 + 12px);
 }

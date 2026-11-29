@@ -92,10 +92,16 @@ El rol de la cuenta va en `profiles.role`.
 
 ## Estilo (C · Vitrina dorada)
 
-Fondo negro `#070707`, dorado como color principal y rojo solo para el botón principal y los
-avisos. Bebas Neue para títulos y números, Manrope para el texto. El escudo es el original, con
-sus dos estrellas, y solo se usa tal cual (también como marca de agua). Botones táctiles de 44 px
-como mínimo y zonas seguras del iPhone.
+Dorado como color principal y rojo solo para el botón principal y los avisos. Bebas Neue para
+títulos y números, Manrope para el texto. Botones táctiles de 44 px como mínimo y zonas seguras
+del iPhone.
+
+- **Fondo 2026** (`fondo-2026.jpg`): fondo de toda la app sobre `#0C0A0D`, arriba, centrado y al
+  ancho de la columna de la app; se desplaza con la página. Lleva el escudo dentro, así que en
+  Home y en el inicio de sesión la parte de arriba queda libre para verlo.
+- **Escudo 2026** (`escudo-2026.png`, transparente, con dos estrellas): en el inicio de sesión,
+  la cabecera, Home, los partidos, Club, el palmarés y el cartel de Instagram. Siempre entero
+  (`object-fit: contain`) y sin círculo detrás. Iconos de la app: `icon-192.png` e `icon-512.png`.
 
 ## Base de datos (resumen)
 
@@ -114,7 +120,7 @@ como mínimo y zonas seguras del iPhone.
 
 1. Rama nueva desde `main` y pull request; nunca push directo a `main`.
 2. Cada cambio de HTML, CSS o JS sube la versión de caché (`service-worker.js` y los `?v=` de
-   `index.html`; ahora **v24**). Los móviles se actualizan con «Actualizar app».
+   `index.html`; ahora **v25**). Los móviles se actualizan con «Actualizar app».
 3. Cada cambio en Supabase va en `supabase_AAAAMMDD_tema.sql` (reejecutable), con su
    `_rollback.sql` y copia CSV previa de las tablas afectadas en `IDVBCN-backups/`. Primero el
    SQL (solo añade cosas) y después el código.
@@ -139,6 +145,7 @@ como mínimo y zonas seguras del iPhone.
 | 5c + 6 · Staff y estilo C | kingporras/IDVBCN#49 | Pantalla Staff de 4 pestañas y estilo C, primero solo con `?beta=1` |
 | 7 + 8 · Coche y jornada | kingporras/IDVBCN#50 | «¿Vienes en coche?», partido activo automático y ventana del MVP |
 | Puesta en marcha + 9 · Limpieza | kingporras/IDVBCN#51 | Staff y estilo C para todos, Admin antiguo retirado, Karlos y Supi a `coach`, `data.json` fuera de la caché, este dossier |
+| Diseño 2026 + decisiones del club | rama `decisiones-club-j14` | Fondo y escudo 2026, iconos de la app, J14 suspendida |
 
 ## Notas
 

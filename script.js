@@ -1403,7 +1403,7 @@ function renderHomeClubPulse(nextMatch) {
   const seed = `${state.clubMessageSeed}:${nextMatch?.id || 'general'}`;
   container.innerHTML = `
     <div class="club-pulse">
-      <img src="escudo.png" alt="Escudo del Inter de Verdun" />
+      <img src="escudo-2026.png" alt="Escudo del Inter de Verdun" />
       <div>
         <span>Mensaje del club</span>
         <strong>${escapeHtml(getClubMessage(seed))}</strong>
@@ -1546,7 +1546,7 @@ function getTeamLogo(teamName) {
   const normalized = String(teamName || 'Rival').trim();
   const lower = normalized.toLowerCase();
   const isInter = lower.includes('inter') || lower === 'inter de verdun';
-  if (isInter) return 'escudo.png';
+  if (isInter) return 'escudo-2026.png';
   const initials = getTeamInitials(normalized);
   const palettes = [
     ['#163f65', '#4da3ff'],
@@ -2275,7 +2275,7 @@ function renderClubHonours() {
   container.innerHTML = `
     <section class="honours-showcase">
       <div class="honours-showcase__hero">
-        <img src="escudo.png" alt="Escudo del Inter de Verdun" />
+        <img src="escudo-2026.png" alt="Escudo del Inter de Verdun" />
         <div>
           <span>Palmarés del Club</span>
           <h3>De competir a dominar Canyelles.</h3>
@@ -2541,6 +2541,8 @@ function route() {
 
   document.querySelectorAll('.view').forEach((el) => el.classList.toggle('active', el.dataset.view === view));
   document.querySelectorAll('.bottom-nav a').forEach((el) => el.classList.toggle('active', el.dataset.tab === view));
+  // En Home la cabecera deja libre la parte de arriba para que se vea el escudo del fondo.
+  $('app')?.classList.toggle('is-home', view === 'home');
 }
 
 function renderHome() {
@@ -4417,6 +4419,18 @@ function loadImage(src) {
   });
 }
 
+// Dibuja la imagen entera dentro de la caja sin deformarla (como object-fit: contain).
+// El escudo 2026 lleva las estrellas arriba: si no fuera cuadrado, no se recorta.
+function drawImageContain(ctx, img, x, y, width, height) {
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  if (!iw || !ih) return;
+  const scale = Math.min(width / iw, height / ih);
+  const w = iw * scale;
+  const h = ih * scale;
+  ctx.drawImage(img, x + (width - w) / 2, y + (height - h) / 2, w, h);
+}
+
 function drawRoundedRect(ctx, x, y, width, height, radius) {
   const r = Math.min(radius, width / 2, height / 2);
   ctx.beginPath();
@@ -4539,10 +4553,10 @@ async function generateInstagramPoster(matchId) {
     console.warn('[poster] no se pudo cargar fondo.svg', error);
   }
   try {
-    crestImg = await loadImage('escudo.png');
+    crestImg = await loadImage('escudo-2026.png');
   } catch (error) {
     imageLoadFailed = true;
-    console.warn('[poster] no se pudo cargar escudo.png', error);
+    console.warn('[poster] no se pudo cargar escudo-2026.png', error);
   }
 
   ctx.fillStyle = '#f6f9fc';
@@ -4557,7 +4571,7 @@ async function generateInstagramPoster(matchId) {
   if (crestImg) {
     ctx.save();
     ctx.globalAlpha = 0.04;
-    ctx.drawImage(crestImg, 690, 750, 320, 320);
+    drawImageContain(ctx, crestImg, 690, 750, 320, 320);
     ctx.restore();
   }
 
@@ -4575,7 +4589,7 @@ async function generateInstagramPoster(matchId) {
     ctx.save();
     ctx.shadowColor = 'rgba(19,50,79,0.15)';
     ctx.shadowBlur = 16;
-    ctx.drawImage(crestImg, 90, 82, 132, 132);
+    drawImageContain(ctx, crestImg, 90, 82, 132, 132);
     ctx.restore();
   }
 

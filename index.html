@@ -5,14 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#070707" />
   <title>EL INTER DE VERDUN</title>
-  <link rel="stylesheet" href="style.css?v=24" />
+  <link rel="stylesheet" href="style.css?v=25" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="icon" type="image/png" href="escudo.png" />
+  <link rel="icon" type="image/png" href="icon-192.png" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
 </head>
 <body>
   <div id="loginScreen" class="login-screen" role="dialog" aria-modal="true">
     <form id="loginForm" class="card login-card">
-      <img src="escudo.png" alt="Escudo del club" class="logo" />
+      <img src="escudo-2026.png" alt="Escudo del club" class="logo" />
       <h1>EL INTER DE VERDUN</h1>
       <p class="muted">Inicia sesión para entrar a la app</p>
       <label for="email">Nombre o email</label>
@@ -27,7 +28,7 @@
 
   <div id="app" class="app-shell hidden">
     <header class="topbar header-pill topbar-club">
-      <img src="escudo.png" alt="Escudo" class="topbar-logo" />
+      <img src="escudo-2026.png" alt="Escudo" class="topbar-logo" />
       <div>
         <strong>EL INTER DE VERDUN</strong>
         <p id="welcomeText">Hola</p>
@@ -118,7 +119,7 @@
 
       <section class="view" data-view="club">
         <article class="card club-identity-card">
-          <img src="escudo.png" alt="Escudo del Inter de Verdun" />
+          <img src="escudo-2026.png" alt="Escudo del Inter de Verdun" />
           <div>
             <span>Club</span>
             <h2>EL INTER DE VERDUN</h2>
@@ -211,7 +212,7 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="script.js?v=24"></script>
+  <script src="script.js?v=25"></script>
   <script>
     if ('serviceWorker' in navigator) {
       let swRefreshTriggered = false;
