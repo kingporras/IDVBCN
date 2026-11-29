@@ -247,92 +247,60 @@ function formatMatchResult(match) {
   return `${homeGoals}-${awayGoals}`;
 }
 
+// Formaciones F7. Las posiciones NO se escriben a mano: se calculan con
+// getFormationLayout() para que cada línea quede recta y sin solapes.
 const FORMATIONS = {
   '1-2-3-1': {
     slots: ['GK', 'D1', 'D2', 'M1', 'M2', 'M3', 'F1'],
     label: '1-2-3-1',
-    summary: 'Sistema equilibrado con tres medios para abrir campo y un punta de referencia.',
-    positions: {
-      GK: { x: 50, y: 88 },
-      D1: { x: 35, y: 68 },
-      D2: { x: 65, y: 68 },
-      M1: { x: 25, y: 45 },
-      M2: { x: 50, y: 42 },
-      M3: { x: 75, y: 45 },
-      F1: { x: 50, y: 18 }
-    }
+    summary: 'Sistema equilibrado con tres medios para abrir campo y un punta de referencia.'
   },
   '1-3-2-1': {
     slots: ['GK', 'D1', 'D2', 'D3', 'M1', 'M2', 'F1'],
     label: '1-3-2-1',
-    summary: 'Estructura sólida para salir con calma desde atrás y proteger el centro.',
-    positions: {
-      GK: { x: 50, y: 88 },
-      D1: { x: 25, y: 68 },
-      D2: { x: 50, y: 64 },
-      D3: { x: 75, y: 68 },
-      M1: { x: 38, y: 42 },
-      M2: { x: 62, y: 42 },
-      F1: { x: 50, y: 18 }
-    }
+    summary: 'Estructura sólida para salir con calma desde atrás y proteger el centro.'
   },
   '1-2-2-2': {
     slots: ['GK', 'D1', 'D2', 'M1', 'M2', 'F1', 'F2'],
     label: '1-2-2-2',
-    summary: 'Doble punta para presionar arriba y atacar con apoyos cercanos.',
-    positions: {
-      GK: { x: 50, y: 88 },
-      D1: { x: 34, y: 70 },
-      D2: { x: 66, y: 70 },
-      M1: { x: 38, y: 48 },
-      M2: { x: 62, y: 48 },
-      F1: { x: 38, y: 22 },
-      F2: { x: 62, y: 22 }
-    }
+    summary: 'Doble punta para presionar arriba y atacar con apoyos cercanos.'
   },
   '1-3-1-2': {
     slots: ['GK', 'D1', 'D2', 'D3', 'M1', 'F1', 'F2'],
     label: '1-3-1-2',
-    summary: 'Tres atrás, un medio responsable y dos puntas para alternar apoyo y ruptura.',
-    positions: {
-      GK: { x: 50, y: 88 },
-      D1: { x: 24, y: 70 },
-      D2: { x: 50, y: 66 },
-      D3: { x: 76, y: 70 },
-      M1: { x: 50, y: 47 },
-      F1: { x: 38, y: 22 },
-      F2: { x: 62, y: 22 }
-    }
+    summary: 'Tres atrás, un medio responsable y dos puntas para alternar apoyo y ruptura.'
   },
   '1-1-3-2': {
     slots: ['GK', 'D1', 'M1', 'M2', 'M3', 'F1', 'F2'],
     label: '1-1-3-2',
-    summary: 'Muy ofensiva: un cierre, tres medios y dos puntas para dominar campo rival.',
-    positions: {
-      GK: { x: 50, y: 88 },
-      D1: { x: 50, y: 70 },
-      M1: { x: 25, y: 48 },
-      M2: { x: 50, y: 44 },
-      M3: { x: 75, y: 48 },
-      F1: { x: 38, y: 22 },
-      F2: { x: 62, y: 22 }
-    }
+    summary: 'Muy ofensiva: un cierre, tres medios y dos puntas para dominar campo rival.'
   },
   '1-2-1-3': {
     slots: ['GK', 'D1', 'D2', 'M1', 'F1', 'F2', 'F3'],
     label: '1-2-1-3',
-    summary: 'Plan agresivo con tres arriba para remontar, apretar o castigar defensas lentas.',
-    positions: {
-      GK: { x: 50, y: 88 },
-      D1: { x: 35, y: 70 },
-      D2: { x: 65, y: 70 },
-      M1: { x: 50, y: 48 },
-      F1: { x: 25, y: 24 },
-      F2: { x: 50, y: 18 },
-      F3: { x: 75, y: 24 }
-    }
+    summary: 'Plan agresivo con tres arriba para remontar, apretar o castigar defensas lentas.'
   }
 };
+
+// Altura de cada línea (% desde arriba) y reparto horizontal según cuántos jugadores hay.
+const FORMATION_LINE_Y = { GK: 90, D: 70, M: 47, F: 22 };
+const FORMATION_LINE_X = { 1: [50], 2: [30, 70], 3: [20, 50, 80] };
+
+function getFormationLayout(formation) {
+  const config = FORMATIONS[formation] || FORMATIONS['1-2-3-1'];
+  const byLine = {};
+  config.slots.forEach((slot) => {
+    const line = getSlotRole(slot);
+    if (!byLine[line]) byLine[line] = [];
+    byLine[line].push(slot);
+  });
+  const layout = {};
+  Object.entries(byLine).forEach(([line, slots]) => {
+    const xs = FORMATION_LINE_X[slots.length] || slots.map((_, i) => ((i + 1) * 100) / (slots.length + 1));
+    slots.forEach((slot, i) => { layout[slot] = { x: xs[i], y: FORMATION_LINE_Y[line] ?? 50 }; });
+  });
+  return layout;
+}
 
 const FORMATION_TACTICS = {
   default: {
@@ -455,6 +423,8 @@ function mapMatchRow(row) {
     rival: row.rival || row.opponent || 'Rival',
     home: row.home ?? row.is_home ?? true,
     venue: row.venue || 'Velòdrom F7',
+    // matches.lineup_formation (paso 4). Sin columna o sin valor: null.
+    lineupFormation: row.lineup_formation || null,
     result,
     [MATCH_RESULT_COLS.home]: row[MATCH_RESULT_COLS.home],
     [MATCH_RESULT_COLS.away]: row[MATCH_RESULT_COLS.away]
@@ -1180,9 +1150,18 @@ function getFormationTactic(formation) {
   return FORMATION_TACTICS[formation] || FORMATION_TACTICS.default;
 }
 
+// Formación de un partido: la guardada en matches.lineup_formation si cuadra con
+// los puestos de la alineación; si falta o no cuadra (p. ej. guardada desde una
+// versión antigua de la app), se deduce por los puestos como antes.
 function getFormationForMatch(matchId) {
   const assignments = getLineupAssignments(matchId);
-  return Object.keys(assignments || {}).length ? detectFormation(assignments) : null;
+  const assignedSlots = Object.keys(assignments || {}).filter((slot) => assignments[slot]);
+  if (!assignedSlots.length) return null;
+  const stored = getMatches().find((m) => m.id === matchId)?.lineupFormation;
+  if (stored && FORMATIONS[stored] && assignedSlots.every((slot) => FORMATIONS[stored].slots.includes(slot))) {
+    return stored;
+  }
+  return detectFormation(assignments);
 }
 
 function renderTacticalInsight(formation, options = {}) {
@@ -1221,15 +1200,18 @@ function renderTacticalInsight(formation, options = {}) {
 function renderLineupField(container, assignments, formation, options = {}) {
   if (!container) return;
   const config = FORMATIONS[formation] || FORMATIONS['1-2-3-1'];
+  const layout = getFormationLayout(formation);
   const clickable = Boolean(options.clickable);
   const selectedSlot = options.selectedSlot || '';
   const playersById = Object.fromEntries(getPlayers().map((p) => [p.id, p]));
 
   container.classList.add('lineup-field');
   container.innerHTML = config.slots.map((slot) => {
-    const pos = config.positions[slot] || { x: 50, y: 50 };
+    const pos = layout[slot] || { x: 50, y: 50 };
     const playerId = assignments[slot] || '';
     const player = playersById[playerId];
+    const dorsal = Number(player?.dorsal);
+    const badge = player ? (Number.isFinite(dorsal) && dorsal > 0 ? dorsal : '–') : slot;
     const playerName = player?.name || 'Vacío';
     const classes = [
       'lineup-player',
@@ -1239,9 +1221,9 @@ function renderLineupField(container, assignments, formation, options = {}) {
     ].filter(Boolean).join(' ');
 
     return `
-      <button type="button" class="${classes}" style="left:${pos.x}%;top:${pos.y}%" ${clickable ? `data-action="lineup-slot" data-slot="${slot}"` : 'disabled'}>
-        <small>${slot}</small>
-        <span>${playerName}</span>
+      <button type="button" class="${classes}" style="left:${pos.x}%;top:${pos.y}%" ${clickable ? `data-action="lineup-slot" data-slot="${slot}"` : 'disabled'} aria-label="${escapeHtml(`${slot}: ${playerName}`)}">
+        <span class="lineup-player__dot">${escapeHtml(String(badge))}</span>
+        <span class="lineup-player__name">${escapeHtml(playerName)}</span>
       </button>
     `;
   }).join('');
@@ -1262,7 +1244,7 @@ function renderLineupForMatch(containerId, messageId, matchId, options = {}) {
     return;
   }
 
-  const formation = detectFormation(assignments);
+  const formation = getFormationForMatch(matchId) || detectFormation(assignments);
   message.textContent = `Formación ${FORMATIONS[formation]?.label || formation}`;
   container.classList.remove('hidden');
   renderLineupField(container, assignments, formation);
@@ -3128,16 +3110,18 @@ function hydrateLineupEditor(matchId, options = {}) {
   if (!force && sameMatch && state.lineupEditor.isDirty) return false;
 
   const assignments = { ...(getLineupAssignments(matchId) || {}) };
-  const formation = detectFormation(assignments);
+  const formation = getFormationForMatch(matchId) || detectFormation(assignments);
   const slots = FORMATIONS[formation].slots;
   const cleaned = {};
   slots.forEach((slot) => {
     if (assignments[slot]) cleaned[slot] = assignments[slot];
   });
 
+  // Al recargar el mismo partido se conserva el puesto elegido (antes volvía a GK).
+  const previousSlot = sameMatch ? state.lineupEditor.selectedSlot : null;
   state.lineupEditor.selectedMatchId = matchId;
   state.lineupEditor.formation = formation;
-  state.lineupEditor.selectedSlot = slots[0];
+  state.lineupEditor.selectedSlot = slots.includes(previousSlot) ? previousSlot : slots[0];
   state.lineupEditor.assignments = cleaned;
   state.lineupEditor.originalAssignments = { ...cleaned };
   state.lineupEditor.isDirty = false;
@@ -3190,7 +3174,14 @@ function assignLineupPlayer(slot, playerIdRaw) {
   state.lineupEditor.isDirty = true;
 }
 
-async function saveLineupForMatch(matchId, nextAssignments) {
+function isMissingRpcError(error, fnName) {
+  const message = String(error?.message || '').toLowerCase();
+  return error?.code === 'PGRST202' || (message.includes(fnName) && (message.includes('could not find') || message.includes('does not exist')));
+}
+
+// Guarda alineación y formación de una vez con save_lineup() (una sola transacción
+// en Supabase). Si la función aún no existe, usa el guardado antiguo en dos pasos.
+async function saveLineupForMatch(matchId, nextAssignments, formation) {
   if (!supabaseClient) {
     const error = { message: 'Supabase no disponible', code: 'NO_CLIENT' };
     console.error('[lineups] error', error);
@@ -3211,38 +3202,60 @@ async function saveLineupForMatch(matchId, nextAssignments) {
       showToast('Permisos insuficientes (RLS)', 'error');
       return;
     }
-    showToast('No se pudo guardar la alineación. Revisa la consola (payload/columnas).', 'error');
+    showToast(error?.message ? `No se pudo guardar la alineación: ${error.message}` : 'No se pudo guardar la alineación.', 'error');
   };
 
-  const { error: deleteError } = await supabaseClient
-    .from('lineups')
-    .delete()
-    .eq('match_id', matchId);
+  const cleanAssignments = Object.fromEntries(Object.entries(nextAssignments || {})
+    .filter(([positionSlot, playerId]) => isUuid(playerId) && String(positionSlot || '').trim()));
+  let savedFormation = FORMATIONS[formation] ? formation : null;
 
-  if (deleteError) {
-    showLineupSaveError(deleteError);
-    console.error('[lineups] delete error', deleteError);
+  const { error: rpcError } = savedFormation
+    ? await supabaseClient.rpc('save_lineup', { p_match_id: matchId, p_formation: savedFormation, p_assignments: cleanAssignments })
+    : { error: { code: 'NO_FORMATION' } };
+
+  if (rpcError && !isMissingRpcError(rpcError, 'save_lineup') && rpcError.code !== 'NO_FORMATION') {
+    // Fallo real (permisos, puesto no válido...): Supabase no ha cambiado nada.
+    showLineupSaveError(rpcError);
     return false;
   }
 
-  const rows = Object.entries(nextAssignments || {})
-    .map(([positionSlot, playerId]) => ({
+  if (rpcError) {
+    // Supabase sin save_lineup() todavía: guardado antiguo en dos pasos.
+    console.warn('[lineups] save_lineup no disponible, guardado en dos pasos', rpcError);
+    savedFormation = null;
+    const { error: deleteError } = await supabaseClient
+      .from('lineups')
+      .delete()
+      .eq('match_id', matchId);
+
+    if (deleteError) {
+      showLineupSaveError(deleteError);
+      console.error('[lineups] delete error', deleteError);
+      return false;
+    }
+
+    const rows = Object.entries(cleanAssignments).map(([positionSlot, playerId]) => ({
       match_id: matchId,
       player_id: playerId,
       position_slot: positionSlot
-    }))
-    .filter((row) => isUuid(row.match_id) && isUuid(row.player_id) && String(row.position_slot || '').trim());
+    }));
 
-  if (rows.length) {
-    const { error: insertError } = await supabaseClient
-      .from('lineups')
-      .insert(rows);
+    if (rows.length) {
+      const { error: insertError } = await supabaseClient
+        .from('lineups')
+        .insert(rows);
 
-    if (insertError) {
-      showLineupSaveError(insertError);
-      console.error('[lineups] insert error', insertError);
-      return false;
+      if (insertError) {
+        showLineupSaveError(insertError);
+        console.error('[lineups] insert error', insertError);
+        return false;
+      }
     }
+  }
+
+  if (savedFormation) {
+    const stored = state.data.matches.find((m) => m.id === matchId);
+    if (stored) stored.lineupFormation = savedFormation;
   }
 
   const { data: finalRows, error: finalError } = await supabaseClient
@@ -3747,7 +3760,7 @@ function renderAdmin() {
       const matchId = state.lineupEditor.selectedMatchId;
       const formation = state.lineupEditor.formation;
       const assignments = normalizeAssignmentsForFormation(state.lineupEditor.assignments, formation);
-      const ok = await saveLineupForMatch(matchId, assignments);
+      const ok = await saveLineupForMatch(matchId, assignments, formation);
       if (!ok) return;
       hydrateLineupEditor(matchId, { force: true });
       renderLineupEditor();
@@ -4207,15 +4220,18 @@ async function generateInstagramPoster(matchId) {
   ctx.lineWidth = 3;
   ctx.stroke();
 
+  // Campo en vertical, como en la app: portería propia abajo y medio campo horizontal.
   ctx.strokeStyle = 'rgba(255,255,255,0.35)';
   ctx.strokeRect(438, 694, 532, 420);
   ctx.beginPath();
-  ctx.moveTo(704, 694);
-  ctx.lineTo(704, 1114);
+  ctx.moveTo(438, 904);
+  ctx.lineTo(970, 904);
   ctx.stroke();
   ctx.beginPath();
   ctx.arc(704, 904, 48, 0, Math.PI * 2);
   ctx.stroke();
+  ctx.strokeRect(624, 1054, 160, 60);
+  ctx.strokeRect(624, 694, 160, 60);
 
   const drawLineupPlate = (x, y, player, index) => {
     ctx.save();
@@ -4240,12 +4256,15 @@ async function generateInstagramPoster(matchId) {
     const lineupAssignments = Object.fromEntries((lineupRows || [])
       .filter((row) => row?.position_slot && row?.player_id)
       .map((row) => [String(row.position_slot), String(row.player_id)]));
-    const posterFormation = detectFormation(lineupAssignments);
-    const formationConfig = FORMATIONS[posterFormation] || FORMATIONS['1-2-3-1'];
-    const slotCoords = Object.fromEntries(formationConfig.slots.map((slot) => {
-      const pos = formationConfig.positions[slot] || { x: 50, y: 50 };
-      return [slot, [408 + (pos.x / 100) * 592, 666 + (pos.y / 100) * 478]];
-    }));
+    const storedFormation = getMatches().find((m) => m.id === matchId)?.lineupFormation;
+    const posterFormation = storedFormation && FORMATIONS[storedFormation]
+      && Object.keys(lineupAssignments).every((slot) => FORMATIONS[storedFormation].slots.includes(slot))
+      ? storedFormation
+      : detectFormation(lineupAssignments);
+    const posterLayout = getFormationLayout(posterFormation);
+    const slotCoords = Object.fromEntries(Object.entries(posterLayout).map(([slot, pos]) => (
+      [slot, [408 + (pos.x / 100) * 592, 666 + (pos.y / 100) * 478]]
+    )));
     const normalizedRows = lineupRows
       .filter((row) => row?.position_slot && row?.player_id)
       .sort((a, b) => String(a.position_slot).localeCompare(String(b.position_slot)));

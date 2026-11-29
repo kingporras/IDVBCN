@@ -2396,3 +2396,101 @@ main {
 .calendar-rest small {
   font-size: .78rem;
 }
+
+/* ===== Paso 4 · Campo táctico: vertical, proporción fija y fichas compactas ===== */
+.lineup-field {
+  width: 100%;
+  max-width: 420px;
+  min-height: 0;
+  aspect-ratio: 3 / 4;
+  margin: 8px auto 0;
+}
+
+.lineup-field::after {
+  top: 50%;
+  width: 22%;
+  height: auto;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+}
+
+/* Las fichas siempre por encima del círculo central y de las líneas */
+.lineup-field .lineup-player {
+  z-index: 2;
+  /* Ancho según el campo: así caben 3 por línea también en campos estrechos (modal). */
+  width: min(76px, 27%);
+  min-height: 44px;
+  padding: 0;
+  gap: 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #fff;
+  /* Centrado con «translate», que las reglas generales de button (:disabled,
+     :hover, :active) no pisan; antes anulaban el transform y las fichas de
+     Home y del modal quedaban descentradas. */
+  transform: none !important;
+  translate: -50% -50%;
+}
+
+.lineup-field .lineup-player:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.lineup-player__dot {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 2px solid rgba(13, 63, 102, .25);
+  background: #fff;
+  color: #0d3f66;
+  font-size: .82rem;
+  font-weight: 900;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .25);
+}
+
+.lineup-player__name {
+  max-width: 100%;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(7, 38, 22, .62);
+  color: #fff;
+  font-size: .66rem;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lineup-field .lineup-player.empty {
+  background: transparent;
+  border: 0;
+}
+
+.lineup-player.empty .lineup-player__dot {
+  border: 2px dashed rgba(255, 225, 141, .95);
+  background: rgba(255, 255, 255, .18);
+  color: #fff;
+  font-size: .7rem;
+}
+
+.lineup-player.empty .lineup-player__name {
+  opacity: .85;
+}
+
+.lineup-field .lineup-player.selected {
+  box-shadow: none;
+}
+
+.lineup-player.selected .lineup-player__dot {
+  box-shadow: 0 0 0 3px #d8b441, 0 2px 6px rgba(0, 0, 0, .25);
+}
+
+.formation-toggle button {
+  min-height: 44px;
+}
