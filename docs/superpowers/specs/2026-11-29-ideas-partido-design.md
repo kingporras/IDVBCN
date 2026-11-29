@@ -1,6 +1,6 @@
 # Ideas para el partido · diseño corto
 
-Estado: pendiente de aprobación de Porras · 29/11/2026
+Estado: aprobado por Porras · 29/11/2026
 
 ## Para qué
 
