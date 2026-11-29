@@ -114,7 +114,8 @@ const OFFICIAL_LINKS = {
 
 // Jornadas de la liga 2026-27 (18 jornadas, 9 equipos). El Inter descansa en J5 y J14.
 // Cada partido toma su jornada por fecha (±3 días); no se guarda en Supabase.
-// J14 no tiene fecha confirmada: va entre J13 (11/12) y J15 (08/01).
+// J14 está suspendida (la liga no la va a jugar): se muestra como «J14 · Suspendida».
+// Su fecha solo sirve para ordenarla entre J13 (11/12) y J15 (08/01).
 const LEAGUE_ROUNDS = [
   { round: 1, date: '2026-09-18' },
   { round: 2, date: '2026-09-25' },
@@ -129,7 +130,7 @@ const LEAGUE_ROUNDS = [
   { round: 11, date: '2026-11-27' },
   { round: 12, date: '2026-12-04' },
   { round: 13, date: '2026-12-11' },
-  { round: 14, date: '2026-12-18', rest: true, dateUnconfirmed: true },
+  { round: 14, date: '2026-12-18', rest: true, suspended: true },
   { round: 15, date: '2027-01-08' },
   { round: 16, date: '2027-01-15' },
   { round: 17, date: '2027-01-22' },
@@ -2836,9 +2837,19 @@ function renderCalendario() {
 
   $('calendarList').innerHTML = items.map(({ match: m, rest }) => {
     if (rest) {
-      const when = rest.dateUnconfirmed
-        ? 'Fecha por confirmar'
-        : new Date(roundDateMs(rest)).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+      // Jornada suspendida por la liga: sin fecha, solo «J14 · Suspendida».
+      if (rest.suspended) {
+        return `
+        <li class="calendar-rest is-suspended">
+          <span class="calendar-rest__round">J${rest.round}</span>
+          <div>
+            <strong>J${rest.round} · Suspendida</strong>
+            <small>El Inter no juega esta jornada</small>
+          </div>
+        </li>
+      `;
+      }
+      const when = new Date(roundDateMs(rest)).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
       return `
         <li class="calendar-rest">
           <span class="calendar-rest__round">J${rest.round}</span>

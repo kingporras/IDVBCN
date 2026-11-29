@@ -40,8 +40,8 @@ El rol de la cuenta va en `profiles.role`.
 | Staff · Cuotas | Sí | No | No |
 
 - **porras es el admin de la app** y tiene acceso a todo.
-- Karlos y Supi pasan a `coach` con `supabase_20261204_entrenadores_coach.sql`, que se aplica
-  después de publicar la v24 (hasta entonces siguen como `admin`).
+- Karlos y Supi son `coach` desde el 29/11 (`supabase_20261204_entrenadores_coach.sql`, aplicado
+  después de publicar la v24).
 - En Supabase: `is_staff()` (admin o entrenador) protege alineaciones, convocatoria ajena, actas
   y cierres; `is_admin()` / `is_admin_user()` protegen plantilla y cuotas.
 - MVP: nadie se vota a sí mismo; los entrenadores votan, pero no se les puede votar; las bajas
@@ -54,7 +54,8 @@ El rol de la cuenta va en `profiles.role`.
   jugador destacado, alineación publicada, último partido, estadísticas y top MVP.
 - **Convocatoria:** Voy / Duda / No voy por partido, agrupado en entrenadores, porteros y
   jugadores; pregunta «¿Vienes en coche?»; hora de cierre visible.
-- **Calendario:** partidos y jornadas de descanso, con filtros y ficha de cada partido.
+- **Calendario:** partidos y jornadas sin partido, con filtros y ficha de cada partido. La J5
+  es descanso del Inter y la J14 sale como «J14 · Suspendida» (la liga no la va a jugar).
 - **Club:** estadísticas globales, palmarés, ranking, plantilla, rivales y enlaces a la liga oficial.
 - **MVP:** votación del partido (abre por defecto el último jugado) y ranking total.
 - **Staff** (solo admin y entrenadores), con su propia ruta por pestaña:
@@ -137,13 +138,8 @@ como mínimo y zonas seguras del iPhone.
 | 5b · Permisos de staff | kingporras/IDVBCN#48 | `is_staff()`, cierre de convocatoria, autoría de alineación, cierre del MVP |
 | 5c + 6 · Staff y estilo C | kingporras/IDVBCN#49 | Pantalla Staff de 4 pestañas y estilo C, primero solo con `?beta=1` |
 | 7 + 8 · Coche y jornada | kingporras/IDVBCN#50 | «¿Vienes en coche?», partido activo automático y ventana del MVP |
-| Puesta en marcha + 9 · Limpieza | rama `fase-8-9-puesta-en-marcha-limpieza` | Staff y estilo C para todos, Admin antiguo retirado, Karlos y Supi a `coach`, `data.json` fuera de la caché, este dossier |
+| Puesta en marcha + 9 · Limpieza | kingporras/IDVBCN#51 | Staff y estilo C para todos, Admin antiguo retirado, Karlos y Supi a `coach`, `data.json` fuera de la caché, este dossier |
 
-## Pendiente y fuera de alcance
+## Notas
 
-- Fecha de la jornada 14 sin confirmar por la liga.
-- **D20:** pasar las cuentas a un dominio propio (los emails actuales son de Gmail y no son de
-  los jugadores). Se planifica aparte.
-- **Seguridad C1, C2, C3 y M8:** registradas en la auditoría del 28/11 y no ejecutadas por
-  decisión del club. Mientras tanto, no usar nunca la recuperación de contraseña por email.
 - `data.json` sigue en el repositorio con datos antiguos, pero la app no lo usa ni lo guarda en caché.
