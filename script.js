@@ -3,9 +3,49 @@ const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_Bbt2M-26ya-1CE4DqZDgFg_wf7Gc6gq
 const supabaseClient = window.supabase?.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const AUTH_EMAIL_DOMAIN = '@gmail.com';
 
+// ===== Beta (pasos 5c y 6): pantalla Staff y estilo C solo para quien la active =====
+// ?beta=1 la activa en este móvil (se recuerda), ?beta=0 la desactiva.
+function readBetaFlag() {
+  const qs = new URLSearchParams(window.location.search);
+  try {
+    if (qs.get('beta') === '1') localStorage.setItem('IDV_BETA', '1');
+    if (qs.get('beta') === '0') localStorage.removeItem('IDV_BETA');
+    return localStorage.getItem('IDV_BETA') === '1';
+  } catch {
+    return qs.get('beta') === '1';
+  }
+}
+const BETA_ENABLED = readBetaFlag();
+
+// Estilo C (D16 · Vitrina dorada): solo en beta. Fuentes, color de la barra del móvil y zonas seguras (M1).
+function applyBetaTheme() {
+  if (!BETA_ENABLED) return;
+  document.documentElement.classList.add('theme-c');
+  const fonts = document.createElement('link');
+  fonts.rel = 'stylesheet';
+  fonts.href = 'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Manrope:wght@400;500;600;700;800&display=swap';
+  document.head.appendChild(fonts);
+  const themeColor = document.querySelector('meta[name="theme-color"]') || document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'theme-color' }));
+  themeColor.content = '#070707';
+  const viewport = document.querySelector('meta[name="viewport"]');
+  if (viewport && !viewport.content.includes('viewport-fit')) viewport.content += ', viewport-fit=cover';
+}
+applyBetaTheme();
+
 const state = {
   data: null,
   session: null,
+  // Pantalla Staff (beta)
+  staff: {
+    jornadaMatchId: null,
+    mvpMatchId: null,
+    expandedPlayerId: null,
+    editingPlayerId: null,
+    profiles: null,
+    profilesLoading: false,
+    reports: {},
+    mvpVoters: {}
+  },
   profile: null,
   profileStatus: 'loading',
   profileFetchErrorMessage: '',
@@ -933,7 +973,8 @@ function buildActaEventsPayload() {
 }
 
 async function saveActa() {
-  if (!isAdmin()) return showToast('Solo admin', 'error');
+  // Desde el paso 5b, save_match_acta() en Supabase acepta al staff (admin o entrenador).
+  if (!isStaff()) return showToast('Solo staff', 'error');
   if (!supabaseClient) return showToast('Supabase no disponible', 'error');
   readActaResultFromInputs();
 
@@ -987,17 +1028,18 @@ async function saveActa() {
   clearMatchResultOverride(match.id);
   state.actaEditor.schemaStatus = 'ready';
   state.actaEditor.loadedMatchId = null;
+  delete state.staff.reports[match.id]; // se vuelve a leer quién la publicó
   await hydrateSessionData();
   renderAll();
   showToast('Acta publicada', 'success');
 }
 
 async function openAdminActaForMatch(matchId) {
-  if (!isAdmin()) return showToast('Solo admin', 'error');
+  if (!(BETA_ENABLED ? isStaff() : isAdmin())) return showToast('Solo staff', 'error');
   if (!isUuid(matchId)) return showToast('Este partido no es UUID', 'error');
   state.actaEditor.selectedMatchId = matchId;
   await hydrateActaEditorFromDb(matchId, { force: true });
-  window.location.hash = '#admin';
+  window.location.hash = staffHash('partido');
   renderAdmin();
   route();
   requestAnimationFrame(() => document.getElementById('adminActaBlock')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
@@ -2336,8 +2378,10 @@ function renderAuthDebugPanel() {
 
 function route() {
   const hash = window.location.hash.replace('#', '') || 'home';
-  const adminEnabled = state.profileStatus === 'ready' && isAdmin();
-  const view = hash === 'admin' && !adminEnabled ? 'home' : hash;
+  // #staff y #staff/<pestaña> (beta) usan la misma vista que #admin.
+  const isAdminHash = isAdminViewHash(hash);
+  const adminEnabled = state.profileStatus === 'ready' && (BETA_ENABLED ? isStaff() : isAdmin());
+  const view = isAdminHash ? (adminEnabled ? 'admin' : 'home') : hash;
 
   document.querySelectorAll('.view').forEach((el) => el.classList.toggle('active', el.dataset.view === view));
   document.querySelectorAll('.bottom-nav a').forEach((el) => el.classList.toggle('active', el.dataset.tab === view));
@@ -3100,7 +3144,13 @@ async function saveLineupForMatch(matchId, nextAssignments, formation) {
 
   if (savedFormation) {
     const stored = state.data.matches.find((m) => m.id === matchId);
-    if (stored) stored.lineupFormation = savedFormation;
+    if (stored) {
+      stored.lineupFormation = savedFormation;
+      // Publicar = guardar (paso 5b): Supabase registra autor y fecha; aquí se refleja al momento.
+      const published = Object.keys(cleanAssignments).length > 0;
+      stored.lineupPublishedAt = published ? new Date().toISOString() : null;
+      stored.lineupPublishedBy = published ? (getSessionUser()?.id || null) : null;
+    }
   }
 
   const { data: finalRows, error: finalError } = await supabaseClient
@@ -3165,13 +3215,17 @@ function renderLineupEditor() {
   const currentPlayer = state.lineupEditor.assignments[state.lineupEditor.selectedSlot] || '';
   // Alineables: activos y no entrenadores. Si una alineación antigua tiene a alguien
   // de baja en este puesto, se sigue mostrando para no perderlo al editar.
+  // I10: primero los que han dicho «Voy»; el resto se puede elegir igual, con aviso.
+  const convocatoriaLoaded = state.convocatoria.matchId === state.lineupEditor.selectedMatchId;
+  const saidYes = (p) => !convocatoriaLoaded || getConvocatoriaStatusForPlayer(p.id) === 'yes';
   const available = allPlayers
     .filter((p) => isPlayerActive(p) && !isCoach(p))
-    .filter((p) => p.id === currentPlayer || !usedPlayers.has(p.id));
+    .filter((p) => p.id === currentPlayer || !usedPlayers.has(p.id))
+    .sort((a, b) => Number(saidYes(b)) - Number(saidYes(a)));
   const legacyCurrent = currentPlayer && !available.some((p) => p.id === currentPlayer)
     ? allPlayers.find((p) => p.id === currentPlayer)
     : null;
-  const optionFor = (p) => `<option value="${p.id}">${escapeHtml(p.name)}${isPlayerActive(p) ? '' : ' (baja)'}</option>`;
+  const optionFor = (p) => `<option value="${p.id}">${escapeHtml(p.name)}${isPlayerActive(p) ? '' : ' (baja)'}${isPlayerActive(p) && !saidYes(p) ? ' · no ha dicho «Voy»' : ''}</option>`;
   const goalkeepers = available.filter(isGoalkeeper);
   const fieldPlayers = available.filter((p) => !isGoalkeeper(p));
   const groupHtml = (label, list) => (list.length ? `<optgroup label="${label}">${list.map(optionFor).join('')}</optgroup>` : '');
@@ -3183,7 +3237,11 @@ function renderLineupEditor() {
   playerSelect.innerHTML = ['<option value="">-- Vaciar slot --</option>', legacyCurrent ? optionFor(legacyCurrent) : '', ...groups].join('');
   playerSelect.value = currentPlayer;
 
-  $('lineupAdminMessage').textContent = `Editando ${formatMatchShort(matches.find((m) => m.id === state.lineupEditor.selectedMatchId))}`;
+  const editedMatch = matches.find((m) => m.id === state.lineupEditor.selectedMatchId);
+  const publishedBy = editedMatch?.lineupPublishedAt
+    ? ` · Publicada por ${getProfileName(editedMatch.lineupPublishedBy) || 'staff'} el ${formatMadridShort(editedMatch.lineupPublishedAt)}`
+    : '';
+  $('lineupAdminMessage').textContent = `Editando ${formatMatchShort(editedMatch)}${publishedBy}`;
   field.classList.remove('hidden');
   renderLineupField(field, state.lineupEditor.assignments, formation, {
     clickable: true,
@@ -3294,7 +3352,10 @@ function renderPaymentsAdminSection() {
   `;
 }
 
-function renderAdminSquadSection() {
+// options.canEdit: botones de baja/reactivar/editar (solo admin). options.showAccounts: cuenta vinculada (Staff).
+function renderAdminSquadSection(options = {}) {
+  const canEdit = options.canEdit ?? true;
+  const showAccounts = Boolean(options.showAccounts);
   const players = getPlayers()
     .filter((p) => isUuid(p.id))
     .sort((a, b) => (a.dorsal || 999) - (b.dorsal || 999));
@@ -3302,15 +3363,38 @@ function renderAdminSquadSection() {
   const inactive = players.filter((p) => !isPlayerActive(p));
   const schemaReady = isSquadSchemaReady();
   const disabledAttr = schemaReady ? '' : 'disabled';
+  const linkedPlayerIds = new Set((state.staff.profiles || []).map((pr) => String(pr.player_id || '')).filter(Boolean));
 
-  const renderRow = (p) => `
-    <li class="squad-admin-row ${isPlayerActive(p) ? '' : 'is-inactive'}">
-      <span class="squad-admin-row__dorsal">${p.dorsal ? `#${p.dorsal}` : '-'}</span>
-      <strong>${escapeHtml(p.name)}</strong>
+  const renderEditRow = (p) => `
+    <li class="squad-admin-row is-editing">
+      <div class="staff-form-grid">
+        <label><span>Nombre</span><input id="staffEditName" class="input" type="text" maxlength="40" value="${escapeHtml(p.name)}" /></label>
+        <label><span>Dorsal</span><input id="staffEditNumber" class="input" type="number" min="1" max="99" value="${p.dorsal || ''}" /></label>
+        <label><span>Rol</span><select id="staffEditRole" class="input">${SQUAD_ROLES.map((r) => `<option value="${r}" ${r === p.role ? 'selected' : ''}>${SQUAD_ROLE_LABELS[r]}</option>`).join('')}</select></label>
+      </div>
+      <div class="admin-inline-actions">
+        <button type="button" class="btn btn-primary" data-action="staff-player-save" data-player-id="${p.id}">Guardar</button>
+        <button type="button" class="btn btn-secondary" data-action="staff-player-cancel">Cancelar</button>
+      </div>
+    </li>`;
+
+  const renderRow = (p) => {
+    if (canEdit && state.staff.editingPlayerId === p.id) return renderEditRow(p);
+    const account = showAccounts && state.staff.profiles
+      ? `<small class="squad-account ${linkedPlayerIds.has(p.id) ? 'is-linked' : ''}">${linkedPlayerIds.has(p.id) ? 'Con cuenta' : 'Sin cuenta'}</small>`
+      : '';
+    const actions = !canEdit ? '' : `
+      ${showAccounts && isPlayerActive(p) ? `<button type="button" class="btn btn-secondary" data-action="staff-player-edit" data-player-id="${p.id}">Editar</button>` : ''}
       ${isPlayerActive(p)
         ? `<button type="button" class="btn btn-secondary" data-action="squad-set-active" data-player-id="${p.id}" data-active="false" ${disabledAttr}>Dar de baja</button>`
-        : `<button type="button" class="btn btn-gold" data-action="squad-set-active" data-player-id="${p.id}" data-active="true" ${disabledAttr}>Reactivar</button>`}
+        : `<button type="button" class="btn btn-gold" data-action="squad-set-active" data-player-id="${p.id}" data-active="true" ${disabledAttr}>Reactivar</button>`}`;
+    return `
+    <li class="squad-admin-row ${isPlayerActive(p) ? '' : 'is-inactive'} ${canEdit ? '' : 'is-readonly'}">
+      <span class="squad-admin-row__dorsal">${p.dorsal ? `#${p.dorsal}` : '-'}</span>
+      <strong>${escapeHtml(p.name)}${account}</strong>
+      ${actions ? `<span class="squad-admin-row__actions">${actions}</span>` : ''}
     </li>`;
+  };
 
   const groups = groupPlayersBySquadRole(active)
     .filter((group) => group.players.length)
@@ -3372,176 +3456,626 @@ async function setPlayerActive(playerId, active) {
   showToast(active ? `${player.name} reactivado` : `${player.name} dado de baja`, 'success');
 }
 
+// ===== Admin / Staff =====
+// Las secciones (acta, alineación, cartel) se pintan y se enlazan con funciones
+// propias para usarlas tanto en el Admin de siempre como en la pantalla Staff (beta).
+
+function isAdminViewHash(hash = (window.location.hash.replace('#', '') || 'home')) {
+  return hash === 'admin' || hash === 'staff' || hash.startsWith('staff/');
+}
+
+function staffHash(tab) {
+  return BETA_ENABLED ? `#staff/${tab}` : '#admin';
+}
+
+function getProfileName(userId) {
+  return (state.staff.profiles || []).find((p) => p.id === userId)?.display_name || '';
+}
+
+function formatMadridShort(iso) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleString('es-ES', { timeZone: 'Europe/Madrid', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+function renderActaSectionHtml() {
+  const matches = getActaMatchOptions();
+  const actaMatch = getActaSelectedMatch();
+  if (actaMatch && !state.actaEditor.selectedMatchId) resetActaEditorForMatch(actaMatch);
+  const pendingPrimary = matches.find((m) => isPendingMatch(m));
+  const notice = pendingPrimary
+    ? `Acta pendiente: ${formatMatchShort(pendingPrimary)}`
+    : 'Sin actas pendientes. Puedes revisar o corregir cualquier partido ya jugado.';
+  const homeLabel = actaMatch?.home ? 'Inter' : (actaMatch?.rival || 'Rival');
+  const awayLabel = actaMatch?.home ? (actaMatch?.rival || 'Rival') : 'Inter';
+  const matchOptions = matches.map((m) => `<option value="${m.id}" ${m.id === state.actaEditor.selectedMatchId ? 'selected' : ''}>${formatMatchLabel(m)}</option>`).join('');
+
+  // Autoría del acta (pantalla Staff): quién la publicó y cuándo.
+  let authorLine = '';
+  if (BETA_ENABLED && actaMatch && isUuid(actaMatch.id)) {
+    const report = state.staff.reports[actaMatch.id];
+    if (report === undefined) ensureStaffReport(actaMatch.id);
+    if (report && report.published_at) {
+      const who = getProfileName(report.updated_by) || 'staff';
+      authorLine = `<p class="staff-author">Publicada por ${escapeHtml(who)} · ${escapeHtml(formatMadridShort(report.published_at))}</p>`;
+    }
+  }
+
+  return `
+    <section id="adminActaBlock" class="admin-block admin-acta card card--accent" style="--accent-color: var(--dorado)">
+      <div class="admin-section-head">
+        <div>
+          <h2 class="section-title">Acta del partido</h2>
+          <p class="muted">${escapeHtml(notice)}</p>
+          ${authorLine}
+        </div>
+        <span class="acta-pill">${BETA_ENABLED ? 'Staff' : 'Admin'}</span>
+      </div>
+      ${matches.length ? `
+        <label for="actaMatchSelector">Partido</label>
+        <select id="actaMatchSelector" class="input">${matchOptions}</select>
+        <div class="acta-score-grid">
+          <label><span>${escapeHtml(homeLabel)}</span><input id="actaResultHome" class="input" type="number" min="0" value="${escapeHtml(state.actaEditor.resultHome)}" /></label>
+          <label><span>${escapeHtml(awayLabel)}</span><input id="actaResultAway" class="input" type="number" min="0" value="${escapeHtml(state.actaEditor.resultAway)}" /></label>
+        </div>
+        <div class="acta-panel">
+          <div class="acta-panel__head">
+            <h3>Goles del Inter</h3>
+            <span id="actaGoalsCount" class="badge">0/0</span>
+          </div>
+          <div id="actaGoalsList" class="acta-list"></div>
+        </div>
+        <div class="acta-panel">
+          <div class="acta-panel__head">
+            <h3>Tarjetas</h3>
+            <button type="button" id="actaAddCardBtn" class="btn btn-secondary">Añadir tarjeta</button>
+          </div>
+          <div id="actaCardsList" class="acta-list"></div>
+        </div>
+        <p id="actaSchemaHint" class="muted"></p>
+        <button id="saveActaBtn" type="button" class="btn btn-primary">Publicar acta</button>
+      ` : '<p class="muted">No hay partidos UUID de Supabase para crear actas.</p>'}
+    </section>
+  `;
+}
+
+function bindActaSection(rerender) {
+  const actaMatch = getActaSelectedMatch();
+  if (actaMatch && state.actaEditor.loadedMatchId !== actaMatch.id) {
+    hydrateActaEditorFromDb(actaMatch.id).then(() => {
+      if (isAdminViewHash()) rerender();
+    });
+  }
+  $('actaMatchSelector')?.addEventListener('change', async (e) => {
+    await hydrateActaEditorFromDb(e.target.value, { force: true });
+    rerender();
+  });
+  $('actaResultHome')?.addEventListener('input', () => { readActaResultFromInputs(); renderActaDynamicLists(); });
+  $('actaResultAway')?.addEventListener('input', () => { readActaResultFromInputs(); renderActaDynamicLists(); });
+  $('actaGoalsList')?.addEventListener('change', (e) => {
+    const rowEl = e.target.closest('[data-goal-index]');
+    if (!rowEl) return;
+    const row = state.actaEditor.goalRows[Number(rowEl.dataset.goalIndex)];
+    if (!row) return;
+    const field = e.target.dataset.actaField;
+    if (field === 'scorerType') {
+      row.scorerType = e.target.value;
+      if (row.scorerType !== 'player') row.scorerId = '';
+    }
+    if (field === 'scorerId') row.scorerId = e.target.value;
+    if (field === 'assistId') row.assistId = e.target.value;
+    renderActaDynamicLists();
+  });
+  $('actaAddCardBtn')?.addEventListener('click', () => {
+    state.actaEditor.cardRows.push({ playerId: '', cardType: 'yc' });
+    renderActaDynamicLists();
+  });
+  $('actaCardsList')?.addEventListener('change', (e) => {
+    const rowEl = e.target.closest('[data-card-index]');
+    if (!rowEl) return;
+    const row = state.actaEditor.cardRows[Number(rowEl.dataset.cardIndex)];
+    if (!row) return;
+    if (e.target.dataset.actaField === 'cardPlayerId') row.playerId = e.target.value;
+    if (e.target.dataset.actaField === 'cardType') row.cardType = e.target.value;
+  });
+  $('actaCardsList')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-action="acta-remove-card"]');
+    if (!btn) return;
+    state.actaEditor.cardRows.splice(Number(btn.dataset.index), 1);
+    renderActaDynamicLists();
+  });
+  $('saveActaBtn')?.addEventListener('click', saveActa);
+  renderActaDynamicLists();
+}
+
+function renderLineupSectionHtml(options = {}) {
+  const title = options.title || 'Alineación por partido';
+  const buttonLabel = options.buttonLabel || 'Guardar alineación';
+  return `
+    <section id="lineupEditorSection" class="admin-block admin-lineup card card--accent" style="--accent-color: #4ecf8f">
+      <h3 class="section-title">${escapeHtml(title)}</h3>
+      <div class="${options.hideMatchSelector ? 'hidden' : ''}">
+        <label for="lineupMatchSelector">Partido</label>
+        <select id="lineupMatchSelector" class="input"></select>
+      </div>
+      <div id="lineupFormationToggle" class="formation-toggle">
+        ${Object.keys(FORMATIONS).map((formation) => `<button type="button" data-action="set-formation" data-formation="${formation}">${formation}</button>`).join('')}
+      </div>
+      <div id="lineupTacticalPanel"></div>
+      <p id="lineupAdminMessage" class="lineup-message"></p>
+      <div id="lineupFieldAdmin" class="lineup-field hidden"></div>
+      <label for="lineupSlotSelector">Puesto</label>
+      <select id="lineupSlotSelector" class="input"></select>
+      <label for="lineupPlayerSelectorForSlot">Jugador</label>
+      <select id="lineupPlayerSelectorForSlot" class="input"></select>
+      <button id="saveLineupBtn" type="button" class="btn btn-primary">${escapeHtml(buttonLabel)}</button>
+    </section>
+  `;
+}
+
+function bindLineupSection() {
+  $('lineupMatchSelector')?.addEventListener('change', (e) => { hydrateLineupEditor(e.target.value, { force: true }); renderLineupEditor(); });
+  $('lineupSlotSelector')?.addEventListener('change', (e) => { state.lineupEditor.selectedSlot = e.target.value; renderLineupEditor(); });
+  $('lineupPlayerSelectorForSlot')?.addEventListener('change', (e) => { assignLineupPlayer(state.lineupEditor.selectedSlot, e.target.value); renderLineupEditor(); });
+  $('saveLineupBtn')?.addEventListener('click', async () => {
+    const matchId = state.lineupEditor.selectedMatchId;
+    const formation = state.lineupEditor.formation;
+    const assignments = normalizeAssignmentsForFormation(state.lineupEditor.assignments, formation);
+    const ok = await saveLineupForMatch(matchId, assignments, formation);
+    if (!ok) return;
+    hydrateLineupEditor(matchId, { force: true });
+    renderLineupEditor();
+    renderHome();
+    if (BETA_ENABLED && isAdminViewHash()) renderAdmin();
+    showToast(BETA_ENABLED ? 'Alineación publicada' : 'Alineación guardada', 'success');
+  });
+  renderLineupEditor();
+}
+
+function renderImageSectionHtml(selectedMatchId) {
+  const options = getMatches().filter((m) => isUuid(m.id))
+    .map((m) => `<option value="${m.id}" ${m.id === selectedMatchId ? 'selected' : ''}>${formatMatchLabel(m)}</option>`).join('');
+  return `
+    <section class="admin-block admin-image card card--accent" style="--accent-color: var(--celeste)">
+      <h3 class="section-title">Imagen convocatoria</h3>
+      <p class="muted">Formato 1080x1350 con escudo del club, rival, fecha, convocados y alineación si está publicada.</p>
+      <select id="adminImageMatchSelector" class="input">${options}</select>
+      <div class="admin-inline-actions">
+        <button id="adminImageBtn" type="button" class="btn btn-gold">Generar imagen convocatoria</button>
+        <button id="adminImageCaptionBtn" type="button" class="btn btn-secondary">Copiar texto Instagram</button>
+      </div>
+    </section>
+  `;
+}
+
+function bindImageSection() {
+  $('adminImageBtn')?.addEventListener('click', () => {
+    const id = $('adminImageMatchSelector')?.value || state.selectedMatchId || getUpcomingMatch?.()?.id;
+    if (!id) return showToastOrAlert('No hay partido seleccionado ni próximo partido disponible', 'error');
+    generateInstagramPoster(id);
+  });
+  $('adminImageCaptionBtn')?.addEventListener('click', async () => {
+    const id = $('adminImageMatchSelector')?.value || state.selectedMatchId || getUpcomingMatch?.()?.id;
+    const caption = buildInstagramCaption(id);
+    try {
+      await navigator.clipboard.writeText(caption);
+      showToast('Texto de Instagram copiado', 'success');
+    } catch {
+      showToast('No se pudo copiar el texto', 'error');
+    }
+  });
+}
+
 function renderAdmin() {
   const adminTab = document.querySelector('.admin-tab');
   const adminView = document.querySelector('[data-view="admin"]');
-  const adminMode = isAdmin();
-  adminTab?.classList.toggle('hidden', !adminMode);
-  adminView?.classList.toggle('hidden', !adminMode);
-  if (!adminMode || !adminView) return;
+  // Sin beta: el Admin de siempre, solo para el admin. Con beta: Staff, para admin y entrenadores.
+  const allowed = BETA_ENABLED ? isStaff() : isAdmin();
+  adminTab?.classList.toggle('hidden', !allowed);
+  adminView?.classList.toggle('hidden', !allowed);
+  if (adminTab) {
+    adminTab.setAttribute('href', BETA_ENABLED ? '#staff' : '#admin');
+    const label = adminTab.querySelector('span:last-child');
+    if (label) label.textContent = BETA_ENABLED ? 'Staff' : 'Admin';
+  }
+  if (!allowed || !adminView) return;
 
-  {
-    const matches = getActaMatchOptions();
-    const actaMatch = getActaSelectedMatch();
-    if (actaMatch && !state.actaEditor.selectedMatchId) resetActaEditorForMatch(actaMatch);
-    const pendingPrimary = matches.find((m) => isPendingMatch(m));
-    const notice = pendingPrimary
-      ? `Acta pendiente: ${formatMatchShort(pendingPrimary)}`
-      : 'Sin actas pendientes. Puedes revisar o corregir cualquier partido ya jugado.';
-    const homeLabel = actaMatch?.home ? 'Inter' : (actaMatch?.rival || 'Rival');
-    const awayLabel = actaMatch?.home ? (actaMatch?.rival || 'Rival') : 'Inter';
-    const matchOptions = matches.map((m) => `<option value="${m.id}" ${m.id === state.actaEditor.selectedMatchId ? 'selected' : ''}>${formatMatchLabel(m)}</option>`).join('');
-
-    adminView.innerHTML = `
-      ${renderAdminDashboardCards()}
-      <section id="adminActaBlock" class="admin-block admin-acta card card--accent" style="--accent-color: var(--dorado)">
-        <div class="admin-section-head">
-          <div>
-            <h2 class="section-title">Acta del partido</h2>
-            <p class="muted">${escapeHtml(notice)}</p>
-          </div>
-          <span class="acta-pill">Admin</span>
-        </div>
-        ${matches.length ? `
-          <label for="actaMatchSelector">Partido</label>
-          <select id="actaMatchSelector" class="input">${matchOptions}</select>
-          <div class="acta-score-grid">
-            <label><span>${escapeHtml(homeLabel)}</span><input id="actaResultHome" class="input" type="number" min="0" value="${escapeHtml(state.actaEditor.resultHome)}" /></label>
-            <label><span>${escapeHtml(awayLabel)}</span><input id="actaResultAway" class="input" type="number" min="0" value="${escapeHtml(state.actaEditor.resultAway)}" /></label>
-          </div>
-          <div class="acta-panel">
-            <div class="acta-panel__head">
-              <h3>Goles del Inter</h3>
-              <span id="actaGoalsCount" class="badge">0/0</span>
-            </div>
-            <div id="actaGoalsList" class="acta-list"></div>
-          </div>
-          <div class="acta-panel">
-            <div class="acta-panel__head">
-              <h3>Tarjetas</h3>
-              <button type="button" id="actaAddCardBtn" class="btn btn-secondary">Añadir tarjeta</button>
-            </div>
-            <div id="actaCardsList" class="acta-list"></div>
-          </div>
-          <p id="actaSchemaHint" class="muted"></p>
-          <button id="saveActaBtn" type="button" class="btn btn-primary">Publicar acta</button>
-        ` : '<p class="muted">No hay partidos UUID de Supabase para crear actas.</p>'}
-      </section>
-
-      <section id="lineupEditorSection" class="admin-block admin-lineup card card--accent" style="--accent-color: #4ecf8f">
-        <h3 class="section-title">Alineación por partido</h3>
-        <label for="lineupMatchSelector">Partido</label>
-        <select id="lineupMatchSelector" class="input"></select>
-        <div id="lineupFormationToggle" class="formation-toggle">
-          ${Object.keys(FORMATIONS).map((formation) => `<button type="button" data-action="set-formation" data-formation="${formation}">${formation}</button>`).join('')}
-        </div>
-        <div id="lineupTacticalPanel"></div>
-        <p id="lineupAdminMessage" class="lineup-message"></p>
-        <div id="lineupFieldAdmin" class="lineup-field hidden"></div>
-        <label for="lineupSlotSelector">Slot</label>
-        <select id="lineupSlotSelector" class="input"></select>
-        <label for="lineupPlayerSelectorForSlot">Jugador</label>
-        <select id="lineupPlayerSelectorForSlot" class="input"></select>
-        <button id="saveLineupBtn" type="button" class="btn btn-primary">Guardar alineación</button>
-      </section>
-
-      <section class="admin-block admin-image card card--accent" style="--accent-color: var(--celeste)">
-        <h3 class="section-title">Imagen convocatoria</h3>
-        <p class="muted">Formato 1080x1350 con escudo del club, rival, fecha, convocados y alineación si está publicada.</p>
-        <select id="adminImageMatchSelector" class="input">${getMatches().filter((m) => isUuid(m.id)).map((m) => `<option value="${m.id}">${formatMatchLabel(m)}</option>`).join('')}</select>
-        <div class="admin-inline-actions">
-          <button id="adminImageBtn" class="btn btn-gold">Generar imagen convocatoria</button>
-          <button id="adminImageCaptionBtn" type="button" class="btn btn-secondary">Copiar texto Instagram</button>
-        </div>
-      </section>
-
-      ${renderAdminSquadSection()}
-      ${renderPaymentsAdminSection()}
-    `;
-
-    if (actaMatch && state.actaEditor.loadedMatchId !== actaMatch.id) {
-      hydrateActaEditorFromDb(actaMatch.id).then(() => {
-        if ((window.location.hash.replace('#', '') || 'home') === 'admin') renderAdmin();
-      });
-    }
-
-    $('actaMatchSelector')?.addEventListener('change', async (e) => {
-      await hydrateActaEditorFromDb(e.target.value, { force: true });
-      renderAdmin();
-    });
-    $('actaResultHome')?.addEventListener('input', () => { readActaResultFromInputs(); renderActaDynamicLists(); });
-    $('actaResultAway')?.addEventListener('input', () => { readActaResultFromInputs(); renderActaDynamicLists(); });
-    $('actaGoalsList')?.addEventListener('change', (e) => {
-      const rowEl = e.target.closest('[data-goal-index]');
-      if (!rowEl) return;
-      const index = Number(rowEl.dataset.goalIndex);
-      const row = state.actaEditor.goalRows[index];
-      if (!row) return;
-      const field = e.target.dataset.actaField;
-      if (field === 'scorerType') {
-        row.scorerType = e.target.value;
-        if (row.scorerType !== 'player') row.scorerId = '';
-      }
-      if (field === 'scorerId') row.scorerId = e.target.value;
-      if (field === 'assistId') row.assistId = e.target.value;
-      renderActaDynamicLists();
-    });
-    $('actaAddCardBtn')?.addEventListener('click', () => {
-      state.actaEditor.cardRows.push({ playerId: '', cardType: 'yc' });
-      renderActaDynamicLists();
-    });
-    $('actaCardsList')?.addEventListener('change', (e) => {
-      const rowEl = e.target.closest('[data-card-index]');
-      if (!rowEl) return;
-      const index = Number(rowEl.dataset.cardIndex);
-      const row = state.actaEditor.cardRows[index];
-      if (!row) return;
-      if (e.target.dataset.actaField === 'cardPlayerId') row.playerId = e.target.value;
-      if (e.target.dataset.actaField === 'cardType') row.cardType = e.target.value;
-    });
-    $('actaCardsList')?.addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-action="acta-remove-card"]');
-      if (!btn) return;
-      state.actaEditor.cardRows.splice(Number(btn.dataset.index), 1);
-      renderActaDynamicLists();
-    });
-    $('saveActaBtn')?.addEventListener('click', saveActa);
-
-    $('lineupMatchSelector')?.addEventListener('change', (e) => { hydrateLineupEditor(e.target.value, { force: true }); renderLineupEditor(); });
-    $('lineupSlotSelector')?.addEventListener('change', (e) => { state.lineupEditor.selectedSlot = e.target.value; renderLineupEditor(); });
-    $('lineupPlayerSelectorForSlot')?.addEventListener('change', (e) => { assignLineupPlayer(state.lineupEditor.selectedSlot, e.target.value); renderLineupEditor(); });
-    $('saveLineupBtn')?.addEventListener('click', async () => {
-      const matchId = state.lineupEditor.selectedMatchId;
-      const formation = state.lineupEditor.formation;
-      const assignments = normalizeAssignmentsForFormation(state.lineupEditor.assignments, formation);
-      const ok = await saveLineupForMatch(matchId, assignments, formation);
-      if (!ok) return;
-      hydrateLineupEditor(matchId, { force: true });
-      renderLineupEditor();
-      renderHome();
-      showToast('Alineación guardada', 'success');
-    });
-    $('adminImageBtn')?.addEventListener('click', () => {
-      const id = $('adminImageMatchSelector')?.value || state.selectedMatchId || getUpcomingMatch?.()?.id;
-      if (!id) return showToastOrAlert('No hay partido seleccionado ni próximo partido disponible', 'error');
-      generateInstagramPoster(id);
-    });
-    $('adminImageCaptionBtn')?.addEventListener('click', async () => {
-      const id = $('adminImageMatchSelector')?.value || state.selectedMatchId || getUpcomingMatch?.()?.id;
-      const caption = buildInstagramCaption(id);
-      try {
-        await navigator.clipboard.writeText(caption);
-        showToast('Texto de Instagram copiado', 'success');
-      } catch {
-        showToast('No se pudo copiar el texto', 'error');
-      }
-    });
-    renderLineupEditor();
-    renderActaDynamicLists();
+  if (BETA_ENABLED) {
+    renderStaff(adminView);
     return;
   }
 
+  adminView.innerHTML = `
+    ${renderAdminDashboardCards()}
+    ${renderActaSectionHtml()}
+    ${renderLineupSectionHtml()}
+    ${renderImageSectionHtml()}
+    ${renderAdminSquadSection()}
+    ${renderPaymentsAdminSection()}
+  `;
+  bindActaSection(renderAdmin);
+  bindLineupSection();
+  bindImageSection();
 }
+
+// ===== Pantalla Staff (paso 5c · beta) =====
+
+const STAFF_TABS = [
+  { id: 'jornada', label: 'Jornada' },
+  { id: 'partido', label: 'Partido' },
+  { id: 'plantilla', label: 'Plantilla' },
+  { id: 'cuotas', label: 'Cuotas', adminOnly: true }
+];
+
+function madridIsoWeekday(date) {
+  const p = getMadridParts(date);
+  const day = new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay();
+  return day === 0 ? 7 : day;
+}
+
+// Pestaña abierta: la de la ruta (#staff/<pestaña>) o, si no hay, Jornada de lunes a
+// viernes y Partido el fin de semana (hora de Madrid).
+function getStaffTab() {
+  const hash = window.location.hash.replace('#', '');
+  const requested = hash.startsWith('staff/') ? hash.split('/')[1] : '';
+  const allowed = STAFF_TABS.filter((t) => !t.adminOnly || isAdmin()).map((t) => t.id);
+  if (allowed.includes(requested)) return requested;
+  return madridIsoWeekday(new Date()) >= 6 ? 'partido' : 'jornada';
+}
+
+function getLastPlayedMatch(now = Date.now()) {
+  return getMatches()
+    .filter((m) => isUuid(m.id) && new Date(m.date).getTime() <= now)
+    .sort((a, b) => new Date(b.date) - new Date(a.date))[0] || null;
+}
+
+function getNextMatch(now = Date.now()) {
+  return getMatches()
+    .filter((m) => isUuid(m.id) && new Date(m.date).getTime() > now)
+    .sort((a, b) => new Date(a.date) - new Date(b.date))[0] || null;
+}
+
+// Fin de la jornada de un partido: el domingo siguiente a las 23:59:59 en Madrid (D5).
+function getMatchdayEnd(match) {
+  const p = getMadridParts(new Date(match.date));
+  const weekday = new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay();
+  const sunday = new Date(Date.UTC(p.y, p.m - 1, p.d + ((7 - weekday) % 7)));
+  return madridLocalToDate(sunday.getUTCFullYear(), sunday.getUTCMonth() + 1, sunday.getUTCDate(), 23, 59, 59);
+}
+
+// Partido de la jornada (checklist): el último jugado hasta su domingo 23:59; después, el siguiente.
+// Reutilizable para el cambio de jornada automático del paso 8.
+function getMatchdayMatch(now = Date.now()) {
+  const last = getLastPlayedMatch(now);
+  if (last && now <= getMatchdayEnd(last).getTime()) return last;
+  return getNextMatch(now) || last;
+}
+
+function hasMatchResult(match) {
+  const [homeGoals, awayGoals] = getMatchResultTuple(match);
+  return homeGoals != null && awayGoals != null;
+}
+
+function formatCountdown(match) {
+  const ms = new Date(match.date).getTime() - Date.now();
+  if (ms <= 0) return 'Partido jugado o en juego';
+  const days = Math.floor(ms / 86400000);
+  const hours = Math.floor((ms % 86400000) / 3600000);
+  const minutes = Math.floor((ms % 3600000) / 60000);
+  return days > 0 ? `Faltan ${days} d ${hours} h` : `Faltan ${hours} h ${minutes} min`;
+}
+
+async function ensureStaffProfiles() {
+  if (state.staff.profiles || state.staff.profilesLoading || !supabaseClient) return;
+  state.staff.profilesLoading = true;
+  const { data, error } = await supabaseClient.from('profiles').select('id, display_name, role, player_id');
+  state.staff.profilesLoading = false;
+  if (error) console.warn('[staff] perfiles no disponibles', error);
+  state.staff.profiles = error ? [] : (data || []);
+  if (isAdminViewHash()) renderAdmin();
+}
+
+async function ensureStaffReport(matchId) {
+  if (!supabaseClient || !matchId || matchId in state.staff.reports) return;
+  state.staff.reports[matchId] = null;
+  const { data, error } = await supabaseClient
+    .from('match_reports').select('match_id, updated_by, published_at').eq('match_id', matchId).maybeSingle();
+  if (error) console.warn('[staff] acta no disponible', error);
+  state.staff.reports[matchId] = data || false;
+  if (isAdminViewHash()) renderAdmin();
+}
+
+async function ensureStaffMvpVoters(matchId) {
+  if (!supabaseClient || !matchId || matchId in state.staff.mvpVoters) return;
+  state.staff.mvpVoters[matchId] = null;
+  const { data, error } = await supabaseClient
+    .from('mvp_votes').select('voter_user_id, voted_player_id').eq('match_id', matchId);
+  if (error) console.warn('[staff] votos MVP no disponibles', error);
+  state.staff.mvpVoters[matchId] = data || [];
+  if (isAdminViewHash()) renderAdmin();
+}
+
+function renderStaffChecklist(match) {
+  const lineupDone = Boolean(match.lineupPublishedAt) || Object.keys(getLineupAssignments(match.id)).length > 0;
+  const mvpClosed = Boolean(match.mvpClosesAt) && !isMvpVotingOpen(match);
+  const items = [
+    { label: 'Convocatoria cerrada', done: !isAttendanceOpen(match), tab: 'jornada' },
+    { label: 'Alineación publicada', done: lineupDone, tab: 'jornada' },
+    { label: 'Acta publicada', done: hasMatchResult(match), tab: 'partido' },
+    { label: 'MVP cerrado', done: mvpClosed, tab: 'partido' }
+  ];
+  return `
+    <ol class="staff-checklist" aria-label="Checklist de la jornada">
+      ${items.map((item) => `
+        <li>
+          <button type="button" class="staff-check ${item.done ? 'is-done' : ''}" data-action="staff-tab" data-tab="${item.tab}">
+            <span class="staff-check__mark" aria-hidden="true">${item.done ? '✓' : ''}</span>
+            <span>${escapeHtml(item.label)}</span>
+            <span class="visually-hidden">${item.done ? 'hecho' : 'pendiente'}</span>
+          </button>
+        </li>`).join('')}
+    </ol>
+  `;
+}
+
+function renderStaff(container) {
+  ensureStaffProfiles();
+  const tab = getStaffTab();
+  const checklistMatch = getMatchdayMatch();
+  const tabs = STAFF_TABS.filter((t) => !t.adminOnly || isAdmin());
+
+  let content = '';
+  if (tab === 'jornada') content = renderStaffJornada();
+  if (tab === 'partido') content = renderStaffPartido();
+  if (tab === 'plantilla') content = renderStaffPlantilla();
+  if (tab === 'cuotas') content = isAdmin() ? renderPaymentsAdminSection() : '';
+
+  container.innerHTML = `
+    <section class="staff-head card">
+      <div class="staff-head__title">
+        <span>Staff · jornada</span>
+        <strong>${checklistMatch ? escapeHtml(formatMatchShort(checklistMatch)) : 'Sin partido'}</strong>
+      </div>
+      ${checklistMatch ? renderStaffChecklist(checklistMatch) : ''}
+      <nav class="staff-tabs" aria-label="Secciones de Staff">
+        ${tabs.map((t) => `<button type="button" class="${t.id === tab ? 'is-active' : ''}" data-action="staff-tab" data-tab="${t.id}" ${t.id === tab ? 'aria-current="page"' : ''}>${escapeHtml(t.label)}</button>`).join('')}
+      </nav>
+    </section>
+    <div class="staff-tab-content">${content}</div>
+  `;
+
+  if (tab === 'jornada') {
+    $('staffJornadaMatch')?.addEventListener('change', (e) => {
+      state.staff.jornadaMatchId = e.target.value;
+      state.staff.expandedPlayerId = null;
+      hydrateLineupEditor(e.target.value, { force: true });
+      renderAdmin();
+    });
+    bindLineupSection();
+    bindImageSection();
+  }
+  if (tab === 'partido') {
+    bindActaSection(renderAdmin);
+    $('staffMvpMatch')?.addEventListener('change', (e) => {
+      state.staff.mvpMatchId = e.target.value;
+      renderAdmin();
+    });
+  }
+}
+
+function getStaffJornadaMatch() {
+  const chosen = getMatches().find((m) => m.id === state.staff.jornadaMatchId);
+  return chosen || getNextMatch() || getLastPlayedMatch();
+}
+
+function renderStaffJornada() {
+  const match = getStaffJornadaMatch();
+  if (!match) return '<p class="empty-state">No hay partidos cargados.</p>';
+
+  // Convocatoria y editor de alineación siempre del partido de la jornada.
+  if (state.convocatoria.matchId !== match.id) {
+    state.selectedMatchId = match.id;
+    loadConvocatoriaData(match.id).then(() => { if (isAdminViewHash()) renderAdmin(); });
+  }
+  if (state.lineupEditor.selectedMatchId !== match.id && !state.lineupEditor.isDirty) {
+    hydrateLineupEditor(match.id, { force: true });
+  }
+
+  const options = getMatches().filter((m) => isUuid(m.id))
+    .map((m) => `<option value="${m.id}" ${m.id === match.id ? 'selected' : ''}>${formatMatchLabel(m)}</option>`).join('');
+  return `
+    <section class="card staff-match">
+      <label for="staffJornadaMatch">Partido</label>
+      <select id="staffJornadaMatch" class="input">${options}</select>
+      ${renderMatchdayCard(match)}
+      <p class="staff-countdown">${escapeHtml(formatCountdown(match))}</p>
+    </section>
+    ${renderStaffConvocatoria(match)}
+    ${renderLineupSectionHtml({ title: 'Alineación', buttonLabel: 'Publicar alineación', hideMatchSelector: true })}
+    ${renderImageSectionHtml(match.id)}
+  `;
+}
+
+function renderStaffConvocatoria(match) {
+  if (state.convocatoria.matchId !== match.id) {
+    return '<section class="card"><h3 class="section-title">Convocatoria</h3><p class="muted">Cargando convocatoria…</p></section>';
+  }
+  const deadline = getAttendanceDeadline(match);
+  const open = isAttendanceOpen(match);
+  const members = getConvocatoriaMembers(getActivePlayers().sort((a, b) => (a.dorsal || 999) - (b.dorsal || 999)));
+  const counts = countConvocatoriaStatuses(members.filter((p) => !isCoach(p)));
+  const pending = members.filter((p) => getConvocatoriaStatusForPlayer(p.id) === 'pending');
+
+  const row = (p) => {
+    const st = getConvocatoriaStatusForPlayer(p.id);
+    const userId = state.convocatoria.profileIdByPlayerId[p.id];
+    const expanded = state.staff.expandedPlayerId === p.id;
+    return `
+      <li class="staff-att-row ${expanded ? 'is-open' : ''}">
+        <button type="button" class="staff-att-row__main" data-action="staff-att-row" data-player-id="${p.id}" aria-expanded="${expanded}">
+          <span class="attendance-row__dorsal">${p.dorsal ? `#${p.dorsal}` : '-'}</span>
+          <strong>${escapeHtml(p.name)}</strong>
+          <span class="badge attendance-status ${statusClass(st)}">${statusLabel(st)}</span>
+        </button>
+        ${expanded ? `
+          <div class="att-actions">
+            ${['yes', 'maybe', 'no'].map((status) => `<button type="button" data-action="staff-att" data-match-id="${match.id}" data-user-id="${userId}" data-status="${status}">${statusLabel(status)}</button>`).join('')}
+          </div>` : ''}
+      </li>`;
+  };
+
+  const groups = groupPlayersBySquadRole(members).filter((g) => g.players.length).map((g) => {
+    const yes = g.players.filter((p) => getConvocatoriaStatusForPlayer(p.id) === 'yes').length;
+    return `
+      <div class="staff-att-group">
+        <div class="attendance-group__head"><h3>${escapeHtml(g.title)}</h3><span class="attendance-group__count">Voy ${yes}/${g.players.length}</span></div>
+        <ul class="staff-att-list">${g.players.map(row).join('')}</ul>
+      </div>`;
+  }).join('');
+
+  const closeButtons = open
+    ? `<button type="button" class="btn btn-secondary" data-action="staff-close-att" data-match-id="${match.id}">Cerrar convocatoria ya</button>`
+    : `<button type="button" class="btn btn-secondary" data-action="staff-reopen-att" data-match-id="${match.id}">Reabrir hasta el partido</button>`;
+  const defaultButton = match.attendanceClosesAt
+    ? `<button type="button" class="btn btn-secondary" data-action="staff-default-att" data-match-id="${match.id}">Volver al cierre del jueves</button>`
+    : '';
+
+  return `
+    <section class="card staff-convocatoria">
+      <div class="admin-section-head">
+        <div>
+          <h3 class="section-title">Convocatoria</h3>
+          <p class="muted">${open ? 'Abierta · se cierra el' : 'Cerrada desde el'} ${escapeHtml(deadline ? formatMadridDeadline(deadline) : '-')}</p>
+        </div>
+        <span class="acta-pill">Voy ${counts.yes} · Duda ${counts.maybe} · No ${counts.no}</span>
+      </div>
+      <p class="staff-missing">${pending.length
+        ? `<strong>Faltan por responder (${pending.length}):</strong> ${pending.map((p) => escapeHtml(p.name)).join(', ')}`
+        : 'Han respondido todos.'}</p>
+      <p class="muted">Pulsa un jugador para cambiar su respuesta.</p>
+      ${groups}
+      <div class="admin-inline-actions">${closeButtons}${defaultButton}</div>
+    </section>
+  `;
+}
+
+function getStaffMvpMatch() {
+  const chosen = getMatches().find((m) => m.id === state.staff.mvpMatchId);
+  if (chosen) return chosen;
+  const matchday = getMatchdayMatch();
+  return matchday && new Date(matchday.date).getTime() <= Date.now() ? matchday : getLastPlayedMatch();
+}
+
+function renderStaffMvp() {
+  const match = getStaffMvpMatch();
+  if (!match) return '<section class="card"><h3 class="section-title">MVP</h3><p class="muted">Aún no se ha jugado ningún partido.</p></section>';
+  const voters = state.staff.mvpVoters[match.id];
+  if (voters === undefined) ensureStaffMvpVoters(match.id);
+  const leaders = getMatchMvpLeaders(match.id);
+  const open = isMvpVotingOpen(match);
+  const voterNames = (voters || []).map((v) => getProfileName(v.voter_user_id) || 'Jugador').sort((a, b) => a.localeCompare(b, 'es'));
+  const played = getMatches().filter((m) => isUuid(m.id) && new Date(m.date).getTime() <= Date.now())
+    .sort((a, b) => new Date(b.date) - new Date(a.date));
+  const options = played.map((m) => `<option value="${m.id}" ${m.id === match.id ? 'selected' : ''}>${formatMatchLabel(m)}</option>`).join('');
+  return `
+    <section class="card staff-mvp">
+      <div class="admin-section-head">
+        <div>
+          <h3 class="section-title">MVP</h3>
+          <p class="muted">${open ? 'Votación abierta' : `Votación cerrada${match.mvpClosesAt ? ` · ${escapeHtml(formatMadridShort(match.mvpClosesAt))}` : ''}`}</p>
+        </div>
+        <span class="acta-pill">${voters ? `${voters.length} votos` : '…'}</span>
+      </div>
+      <label for="staffMvpMatch">Partido</label>
+      <select id="staffMvpMatch" class="input">${options}</select>
+      <p><strong>${leaders.length > 1 ? 'MVP compartido' : 'Ganador'}:</strong> ${leaders.length ? escapeHtml(leaders.map((l) => `${l.name} (${l.total})`).join(', ')) : 'aún sin votos'}</p>
+      <p class="muted">${voters ? (voterNames.length ? `Han votado: ${escapeHtml(voterNames.join(', '))}` : 'Nadie ha votado todavía.') : 'Cargando votos…'}</p>
+      <div class="admin-inline-actions">
+        ${open
+          ? `<button type="button" class="btn btn-secondary" data-action="staff-mvp-close" data-match-id="${match.id}">Cerrar votación ya</button>`
+          : `<button type="button" class="btn btn-secondary" data-action="staff-mvp-reopen" data-match-id="${match.id}">Reabrir votación</button>`}
+      </div>
+    </section>
+  `;
+}
+
+function renderStaffPartido() {
+  return `${renderActaSectionHtml()}${renderStaffMvp()}`;
+}
+
+function renderStaffPlantilla() {
+  const canEdit = isAdmin();
+  const addForm = canEdit ? `
+    <section class="card staff-add-player">
+      <h3 class="section-title">Alta de jugador</h3>
+      <p class="muted">La cuenta se crea aparte en Supabase Auth y se vincula después.</p>
+      <div class="staff-form-grid">
+        <label><span>Nombre</span><input id="staffAddName" class="input" type="text" maxlength="40" /></label>
+        <label><span>Dorsal</span><input id="staffAddNumber" class="input" type="number" min="1" max="99" /></label>
+        <label><span>Rol</span><select id="staffAddRole" class="input">${SQUAD_ROLES.map((r) => `<option value="${r}" ${r === 'player' ? 'selected' : ''}>${SQUAD_ROLE_LABELS[r]}</option>`).join('')}</select></label>
+      </div>
+      <button type="button" class="btn btn-primary" data-action="staff-player-add">Dar de alta</button>
+    </section>` : '<p class="muted staff-readonly">Solo el admin puede editar la plantilla.</p>';
+  return `${addForm}${renderAdminSquadSection({ canEdit, showAccounts: true })}`;
+}
+
+async function setMatchClosure(kind, matchId, value) {
+  if (!supabaseClient || !isStaff()) return showToast('Solo el staff', 'error');
+  const fn = kind === 'mvp' ? 'set_mvp_closes_at' : 'set_attendance_closes_at';
+  const { error } = await supabaseClient.rpc(fn, { p_match_id: matchId, p_closes_at: value });
+  if (error) {
+    console.error('[staff] cierre', error);
+    showToast(error.message || 'No se pudo cambiar el cierre', 'error');
+    return;
+  }
+  const stored = state.data.matches.find((m) => m.id === matchId);
+  if (stored) stored[kind === 'mvp' ? 'mvpClosesAt' : 'attendanceClosesAt'] = value;
+  renderAll();
+  showToast(kind === 'mvp'
+    ? (value ? 'Votación MVP cerrada' : 'Votación MVP reabierta')
+    : (value && new Date(value).getTime() <= Date.now() ? 'Convocatoria cerrada' : 'Convocatoria actualizada'), 'success');
+}
+
+async function saveStaffPlayer(playerId) {
+  if (!isAdmin()) return showToast('Solo el admin', 'error');
+  const name = String($('staffEditName')?.value || '').trim();
+  const numberRaw = String($('staffEditNumber')?.value || '').trim();
+  const role = normalizeSquadRole($('staffEditRole')?.value);
+  const number = numberRaw ? Number(numberRaw) : null;
+  if (!name) return showToast('Pon un nombre', 'error');
+  if (number != null && (!Number.isInteger(number) || number < 1 || number > 99)) return showToast('Dorsal entre 1 y 99', 'error');
+  if (number != null && getActivePlayers().some((p) => p.id !== playerId && p.dorsal === number)) return showToast(`El dorsal ${number} ya lo lleva otro jugador activo`, 'error');
+  const { data, error } = await supabaseClient.from('players').update({ name, number, role }).eq('id', playerId).select('*');
+  if (error || !data?.length) {
+    console.error('[staff] editar jugador', error);
+    return showToast(error?.message || 'No se pudo guardar (permisos)', 'error');
+  }
+  const index = state.data.players.findIndex((p) => p.id === playerId);
+  if (index >= 0) state.data.players[index] = mapPlayerRow(data[0]);
+  state.staff.editingPlayerId = null;
+  renderAll();
+  showToast('Jugador actualizado', 'success');
+}
+
+async function addStaffPlayer() {
+  if (!isAdmin()) return showToast('Solo el admin', 'error');
+  const name = String($('staffAddName')?.value || '').trim();
+  const numberRaw = String($('staffAddNumber')?.value || '').trim();
+  const role = normalizeSquadRole($('staffAddRole')?.value);
+  const number = numberRaw ? Number(numberRaw) : null;
+  if (!name) return showToast('Pon un nombre', 'error');
+  if (number != null && (!Number.isInteger(number) || number < 1 || number > 99)) return showToast('Dorsal entre 1 y 99', 'error');
+  if (number != null && getActivePlayers().some((p) => p.dorsal === number)) return showToast(`El dorsal ${number} ya lo lleva otro jugador activo`, 'error');
+  if (!window.confirm(`¿Dar de alta a ${name}${number ? ` con el #${number}` : ''}?`)) return;
+  const { data, error } = await supabaseClient.from('players').insert({ name, number, role, active: true }).select('*');
+  if (error || !data?.length) {
+    console.error('[staff] alta jugador', error);
+    return showToast(error?.message || 'No se pudo dar de alta (permisos)', 'error');
+  }
+  state.data.players.push(mapPlayerRow(data[0]));
+  renderAll();
+  showToast(`${name} dado de alta`, 'success');
+}
+
 
 function renderAll() {
   $('welcomeText').textContent = `Hola, ${getSessionUser()?.displayName || 'jugador'}`;
@@ -3556,7 +4090,7 @@ function renderAll() {
 
 function isAutoRefreshBlocked() {
   const currentView = window.location.hash.replace('#', '') || 'home';
-  if (currentView === 'admin') return true;
+  if (isAdminViewHash(currentView)) return true;
   if (document.querySelector('dialog[open]')) return true;
 
   const active = document.activeElement;
@@ -4055,11 +4589,12 @@ async function generateInstagramPoster(matchId) {
 }
 
 function openAdminLineupForMatch(matchId) {
-  if (!isAdmin()) return showToast('Solo admin', 'error');
+  if (!(BETA_ENABLED ? isStaff() : isAdmin())) return showToast('Solo staff', 'error');
   if (!isUuid(matchId)) return showToast('Este partido no es UUID', 'error');
   state.lineupEditor.selectedMatchId = matchId;
+  state.staff.jornadaMatchId = matchId;
   hydrateLineupEditor(matchId);
-  window.location.hash = '#admin';
+  window.location.hash = staffHash('jornada');
   renderAdmin();
   route();
   requestAnimationFrame(() => document.getElementById('lineupFieldAdmin')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
@@ -4281,7 +4816,7 @@ function openMatchModal(matchId) {
   }
 
   const adminZone = $('modalAdminEdit');
-  const adminMode = isAdmin();
+  const adminMode = BETA_ENABLED ? isStaff() : isAdmin();
   adminZone.classList.toggle('hidden', !adminMode);
   $('openLineupEditorFromModalBtn').classList.toggle('hidden', !adminMode);
   $('openLineupEditorFromModalBtn').textContent = 'Editar alineación';
@@ -4493,6 +5028,80 @@ function bindEvents() {
       return;
     }
 
+    // --- Pantalla Staff (beta) ---
+    if (btn.dataset.action === 'staff-tab') {
+      window.location.hash = `#staff/${btn.dataset.tab || 'jornada'}`;
+      return;
+    }
+
+    if (btn.dataset.action === 'staff-att-row') {
+      state.staff.expandedPlayerId = state.staff.expandedPlayerId === btn.dataset.playerId ? null : btn.dataset.playerId;
+      renderAdmin();
+      return;
+    }
+
+    if (btn.dataset.action === 'staff-att') {
+      const { matchId, userId, status } = btn.dataset;
+      if (!isStaff() || !isUuid(matchId) || !isUuid(userId)) return showToast('No se puede cambiar esta respuesta', 'error');
+      const ok = await saveAttendance(matchId, userId, status);
+      if (!ok) return;
+      state.staff.expandedPlayerId = null;
+      await loadConvocatoriaData(matchId);
+      state.homeAttendanceSummary = { matchId: null, status: 'idle', counts: null };
+      renderAll();
+      return;
+    }
+
+    if (btn.dataset.action === 'staff-close-att') {
+      await setMatchClosure('attendance', btn.dataset.matchId, new Date().toISOString());
+      return;
+    }
+
+    if (btn.dataset.action === 'staff-reopen-att') {
+      const match = getMatches().find((m) => m.id === btn.dataset.matchId);
+      if (!match) return;
+      await setMatchClosure('attendance', match.id, new Date(match.date).toISOString());
+      return;
+    }
+
+    if (btn.dataset.action === 'staff-default-att') {
+      await setMatchClosure('attendance', btn.dataset.matchId, null);
+      return;
+    }
+
+    if (btn.dataset.action === 'staff-mvp-close') {
+      if (!window.confirm('¿Cerrar la votación MVP de este partido? Nadie más podrá votar ni cambiar su voto.')) return;
+      await setMatchClosure('mvp', btn.dataset.matchId, new Date().toISOString());
+      return;
+    }
+
+    if (btn.dataset.action === 'staff-mvp-reopen') {
+      await setMatchClosure('mvp', btn.dataset.matchId, null);
+      return;
+    }
+
+    if (btn.dataset.action === 'staff-player-edit') {
+      state.staff.editingPlayerId = btn.dataset.playerId;
+      renderAdmin();
+      return;
+    }
+
+    if (btn.dataset.action === 'staff-player-cancel') {
+      state.staff.editingPlayerId = null;
+      renderAdmin();
+      return;
+    }
+
+    if (btn.dataset.action === 'staff-player-save') {
+      await saveStaffPlayer(btn.dataset.playerId);
+      return;
+    }
+
+    if (btn.dataset.action === 'staff-player-add') {
+      await addStaffPlayer();
+      return;
+    }
+
     if (btn.dataset.action === 'att') {
       const status = btn.dataset.status;
       const matchId = $('matchSelector').value;
@@ -4592,6 +5201,10 @@ function bindEvents() {
   $('closeModalBtn')?.addEventListener('click', () => $('matchModal')?.close());
   $('closePlayerModalBtn')?.addEventListener('click', () => $('playerModal')?.close());
   window.addEventListener('hashchange', route);
+  // Staff (beta): cada pestaña tiene su ruta y solo se pinta la abierta.
+  window.addEventListener('hashchange', () => {
+    if (BETA_ENABLED && isAdminViewHash()) renderAdmin();
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') scheduleAutoRefreshOnForeground('visibilitychange');
   });

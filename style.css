@@ -2354,3 +2354,728 @@ main {
   font-size: .8rem;
   font-weight: 700;
 }
+
+/* ===== Paso 5c · Pantalla Staff (beta) ===== */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.staff-head {
+  display: grid;
+  gap: 12px;
+}
+
+.staff-head__title span {
+  display: block;
+  color: var(--muted);
+  font-size: .74rem;
+  font-weight: 800;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+
+.staff-head__title strong {
+  font-size: 1.1rem;
+}
+
+.staff-checklist {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.staff-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #dce9f8;
+  border-radius: 12px;
+  background: #fff;
+  color: var(--navyText);
+  font-size: .82rem;
+  font-weight: 700;
+  text-align: left;
+}
+
+.staff-check__mark {
+  display: grid;
+  flex: 0 0 22px;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid #c8dcef;
+  border-radius: 50%;
+  font-size: .8rem;
+}
+
+.staff-check.is-done .staff-check__mark {
+  border-color: #1f9358;
+  background: #1f9358;
+  color: #fff;
+}
+
+.staff-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  grid-auto-flow: column;
+  gap: 6px;
+}
+
+.staff-tabs button {
+  min-height: 44px;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid #c8d8ee;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--navyText);
+  font-size: .84rem;
+  font-weight: 800;
+}
+
+.staff-tabs button.is-active {
+  border-color: transparent;
+  background: linear-gradient(180deg, #58acff, #2f88e3);
+  color: #fff;
+}
+
+.staff-countdown {
+  margin: 8px 0 0;
+  font-weight: 900;
+  text-align: center;
+}
+
+.staff-missing {
+  margin: 8px 0;
+  font-size: .86rem;
+}
+
+.staff-att-group {
+  margin-top: 10px;
+}
+
+.staff-att-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.staff-att-row {
+  margin-bottom: 6px;
+  border: 1px solid #dce9f8;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.staff-att-row__main {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.staff-att-row__main strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.staff-att-row .att-actions {
+  padding: 0 10px 10px;
+}
+
+.staff-att-row .att-actions button {
+  min-height: 44px;
+}
+
+.staff-author {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: .8rem;
+  font-weight: 700;
+}
+
+.staff-form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.staff-form-grid label:last-child {
+  grid-column: 1 / -1;
+}
+
+.staff-form-grid span {
+  display: block;
+  font-size: .78rem;
+  font-weight: 800;
+}
+
+.squad-admin-row.is-editing {
+  display: block;
+}
+
+.squad-admin-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.squad-admin-row.is-readonly {
+  grid-template-columns: 40px minmax(0, 1fr);
+}
+
+.squad-account {
+  display: block;
+  color: #9b2f2f;
+  font-size: .72rem;
+  font-weight: 700;
+}
+
+.squad-account.is-linked {
+  color: var(--muted);
+}
+
+.staff-readonly {
+  margin: 0 0 8px;
+}
+
+/* =====================================================================
+   Paso 6 · Estilo C «Vitrina dorada» (D16) — solo con la beta (html.theme-c)
+   Negro profundo, dorado como color principal, rojo solo para el botón
+   principal y los avisos. Bebas Neue en títulos y números (nunca en nombres
+   ni textos largos, M3) y Manrope en el texto. El escudo no se recolorea:
+   solo se usa tal cual como marca de agua.
+   ===================================================================== */
+html.theme-c {
+  --c-bg: #070707;
+  --c-surface: #111111;
+  --c-surface-2: #161616;
+  --c-border: #2A2414;
+  --c-line: #1A1710;
+  --c-outline: #3A3220;
+  --c-gold: #D9B44A;
+  --c-gold-hi: #F0CF6B;
+  --c-text: #F5F0E1;
+  --c-text-2: #E7E2D3;
+  --c-muted: #A8A29E;
+  --c-red: #D11F2A;
+  --celeste: var(--c-gold);
+  --celesteSoft: var(--c-surface-2);
+  --dorado: var(--c-gold);
+  --navyText: var(--c-text);
+  --muted: var(--c-muted);
+  --cardBg: var(--c-surface);
+  --shadow: none;
+  --softShadow: none;
+  color-scheme: dark;
+}
+
+html.theme-c body {
+  background: var(--c-bg);
+  color: var(--c-text);
+  font-family: Manrope, system-ui, -apple-system, sans-serif;
+  font-size: 15px;
+}
+
+html.theme-c body::before {
+  content: "";
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  z-index: 0;
+  width: 340px;
+  height: 340px;
+  margin-left: -170px;
+  background: url("escudo.png") center / contain no-repeat;
+  opacity: .06;
+  pointer-events: none;
+}
+
+html.theme-c .app-shell,
+html.theme-c .login-screen {
+  position: relative;
+  z-index: 1;
+}
+
+/* Títulos y números: Bebas Neue */
+html.theme-c h1,
+html.theme-c h2,
+html.theme-c .section-title,
+html.theme-c .matchday-card__score,
+html.theme-c .club-record strong,
+html.theme-c .stat-item strong,
+html.theme-c .team-stats__kpi strong,
+html.theme-c .attendance-row__dorsal,
+html.theme-c .squad-admin-row__dorsal,
+html.theme-c .lineup-player__dot,
+html.theme-c .staff-countdown {
+  font-family: "Bebas Neue", Manrope, sans-serif;
+  font-weight: 400;
+  letter-spacing: .04em;
+}
+
+html.theme-c .section-title {
+  color: var(--c-gold);
+  font-size: 1.35rem;
+}
+
+html.theme-c h3,
+html.theme-c h4,
+html.theme-c strong {
+  color: var(--c-text);
+}
+
+html.theme-c .muted,
+html.theme-c small,
+html.theme-c .lineup-message,
+html.theme-c .home-hero-meta,
+html.theme-c .topbar p {
+  color: var(--c-muted);
+}
+
+/* Superficies */
+html.theme-c .card,
+html.theme-c .header-pill,
+html.theme-c dialog,
+html.theme-c dialog .card,
+html.theme-c .login-card,
+html.theme-c .matchday-card,
+html.theme-c .tactical-card,
+html.theme-c .club-record,
+html.theme-c .club-form,
+html.theme-c .stat-item,
+html.theme-c .team-stats__kpi,
+html.theme-c .honour-card,
+html.theme-c .acta-panel,
+html.theme-c .acta-row,
+html.theme-c .payment-player-row,
+html.theme-c .payment-summary-grid article,
+html.theme-c .modal-kpi-grid article,
+html.theme-c .player-modal-stats article,
+html.theme-c .official-access-card,
+html.theme-c .mvp-last-card,
+html.theme-c .mvp-podium__card,
+html.theme-c .mvp-rank-row,
+html.theme-c .attendance-row,
+html.theme-c .staff-att-row,
+html.theme-c .staff-check,
+html.theme-c .squad-card,
+html.theme-c .club-pulse,
+html.theme-c .featured-player,
+html.theme-c .empty-state,
+html.theme-c .banner,
+html.theme-c .admin-command-card,
+html.theme-c .admin-command-grid article,
+html.theme-c .honours-showcase__hero,
+html.theme-c .player-modal-hero,
+html.theme-c .player-modal-achievements span,
+html.theme-c .achievement-strip span,
+html.theme-c .toast {
+  border-color: var(--c-border);
+  background: var(--c-surface);
+  box-shadow: none;
+  color: var(--c-text);
+}
+
+html.theme-c .card {
+  border-radius: 18px;
+}
+
+html.theme-c .card--accent::before {
+  display: none;
+}
+
+html.theme-c .list li {
+  border-bottom-color: var(--c-line);
+}
+
+/* Botones: rojo solo el principal; el resto con borde (D16) */
+html.theme-c button,
+html.theme-c .btn,
+html.theme-c .btn-secondary,
+html.theme-c .ghost,
+html.theme-c .formation-toggle button,
+html.theme-c .staff-tabs button,
+html.theme-c .calendar-filters button,
+html.theme-c .official-tabs button,
+html.theme-c .team-stats__tab,
+html.theme-c .match-modal-tabs button {
+  border: 1px solid var(--c-outline);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--c-text-2);
+  font-family: Manrope, system-ui, sans-serif;
+  font-weight: 700;
+}
+
+html.theme-c .btn-primary,
+html.theme-c .home-cta {
+  border-color: transparent;
+  background: var(--c-red);
+  color: #fff;
+  font-weight: 800;
+}
+
+html.theme-c .btn-gold {
+  border-color: transparent;
+  background: var(--c-gold);
+  color: var(--c-bg);
+}
+
+html.theme-c .formation-toggle button.active,
+html.theme-c .staff-tabs button.is-active,
+html.theme-c .calendar-filters button.is-active,
+html.theme-c .official-tabs button.is-active,
+html.theme-c .team-stats__tab.is-active,
+html.theme-c .match-modal-tabs button.is-active {
+  border-color: transparent;
+  background: var(--c-text);
+  color: var(--c-bg);
+}
+
+html.theme-c .att-actions button {
+  min-height: 44px;
+  border: 1px solid var(--c-outline);
+  background: transparent;
+  color: var(--c-text-2);
+}
+
+html.theme-c .att-actions button[data-status="yes"] {
+  border-color: transparent;
+  background: var(--c-red);
+  color: #fff;
+}
+
+/* Campos */
+html.theme-c .input,
+html.theme-c input,
+html.theme-c select,
+html.theme-c textarea {
+  border-color: var(--c-outline);
+  background: var(--c-bg);
+  color: var(--c-text);
+}
+
+html.theme-c label,
+html.theme-c .staff-form-grid span {
+  color: var(--c-text-2);
+}
+
+/* Chips y estados */
+html.theme-c .chip,
+html.theme-c .badge,
+html.theme-c .acta-pill {
+  border: 1px solid var(--c-border);
+  background: var(--c-surface);
+  color: var(--c-gold);
+}
+
+html.theme-c .attendance-status.is-confirmed { border-color: transparent; background: #3A2F10; color: #F0CF6B; }
+html.theme-c .attendance-status.is-maybe { border-color: transparent; background: #2A2A2A; color: #E7E2D3; }
+html.theme-c .attendance-status.is-out { border-color: transparent; background: #7F1D1D; color: #FECACA; }
+html.theme-c .attendance-status.is-pending { border-color: transparent; background: #27272A; color: #D6D1C2; }
+
+html.theme-c .attendance-row.is-me {
+  border-color: var(--c-gold);
+  box-shadow: 0 0 0 1px var(--c-gold);
+}
+
+html.theme-c .attendance-group__head h3,
+html.theme-c .squad-admin-group h4 {
+  font-family: "Bebas Neue", Manrope, sans-serif;
+  font-size: 1.1rem;
+  font-weight: 400;
+  color: var(--c-gold);
+}
+
+html.theme-c .attendance-row__dorsal,
+html.theme-c .squad-admin-row__dorsal {
+  color: var(--c-gold);
+  font-size: 1.05rem;
+}
+
+/* Avisos (rojo) */
+html.theme-c .convocatoria-deadline.is-closed,
+html.theme-c .error {
+  border-color: #7F1D1D;
+  background: #2A0E0E;
+  color: #FECACA;
+}
+
+html.theme-c .attendance-closed-note,
+html.theme-c .squad-account {
+  color: #F87171;
+}
+
+html.theme-c .squad-account.is-linked {
+  color: var(--c-muted);
+}
+
+/* Partido */
+html.theme-c .matchday-card__top,
+html.theme-c .matchday-card__meta,
+html.theme-c .team-identity strong {
+  color: var(--c-muted);
+}
+
+html.theme-c .matchday-card__top span,
+html.theme-c .calendar-rest__round {
+  background: #3A2F10;
+  color: #F0CF6B;
+}
+
+html.theme-c .matchday-card__score {
+  background: var(--c-bg);
+  color: var(--c-gold);
+  font-size: 1.4rem;
+}
+
+html.theme-c .calendar-match__button,
+html.theme-c .calendar-match.is-final .calendar-match__button,
+html.theme-c .calendar-match.is-open .calendar-match__button {
+  border-color: var(--c-border);
+  background: var(--c-surface);
+  color: var(--c-text);
+}
+
+html.theme-c .calendar-match.is-final .matchday-card__top,
+html.theme-c .calendar-match.is-final .matchday-card__meta,
+html.theme-c .calendar-match.is-final .team-identity {
+  color: var(--c-muted);
+}
+
+html.theme-c .list li.calendar-rest {
+  border-color: var(--c-border);
+  background: transparent;
+  color: var(--c-muted);
+}
+
+/* Navegación y cabecera (M1: zonas seguras del iPhone) */
+html.theme-c .topbar {
+  margin-top: env(safe-area-inset-top);
+}
+
+html.theme-c .topbar strong {
+  font-family: "Bebas Neue", Manrope, sans-serif;
+  font-size: 1.3rem;
+  font-weight: 400;
+  letter-spacing: .08em;
+  color: var(--c-gold);
+}
+
+html.theme-c .bottom-nav {
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  border-color: var(--c-border);
+  background: var(--c-surface);
+  box-shadow: none;
+}
+
+html.theme-c .bottom-nav a {
+  color: var(--c-muted);
+}
+
+html.theme-c .bottom-nav a.active {
+  color: var(--c-gold);
+}
+
+html.theme-c main {
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
+}
+
+/* Staff */
+html.theme-c .staff-check.is-done .staff-check__mark {
+  border-color: var(--c-gold);
+  background: var(--c-gold);
+  color: var(--c-bg);
+}
+
+html.theme-c .staff-check__mark {
+  border-color: var(--c-outline);
+}
+
+/* Campo: césped oscuro para que el dorado y el blanco destaquen */
+html.theme-c .lineup-field {
+  border-color: var(--c-border);
+  background: repeating-linear-gradient(to bottom, #12301c 0, #12301c 36px, #0f2918 36px, #0f2918 72px);
+}
+
+html.theme-c .lineup-player__dot {
+  border-color: var(--c-gold);
+  background: var(--c-bg);
+  color: var(--c-gold);
+}
+
+html.theme-c .lineup-player.empty .lineup-player__dot {
+  border-color: rgba(217, 180, 74, .7);
+  background: rgba(7, 7, 7, .4);
+  color: var(--c-text-2);
+}
+
+html.theme-c .lineup-player.selected .lineup-player__dot {
+  box-shadow: 0 0 0 3px var(--c-red);
+}
+
+/* Estilo C · ajustes de contraste (M4): los textos con colores pensados para
+   fondo claro heredan el color del tema. Especificidad baja a propósito para
+   que chips, estados y botones del tema sigan mandando. */
+html.theme-c :where(.app-shell, dialog) :where(p, li, span, label, small, em, h3, h4, strong) {
+  color: inherit;
+}
+
+html.theme-c .club-record span,
+html.theme-c .honour-card p,
+html.theme-c .honour-card small,
+html.theme-c .tactical-card p,
+html.theme-c .tactical-card li,
+html.theme-c .acta-empty,
+html.theme-c .mvp-rank-row__pos,
+html.theme-c .last-match-card__events li,
+html.theme-c .team-stats__kpi small,
+html.theme-c .home-update-note,
+html.theme-c .official-note {
+  color: var(--c-muted);
+}
+
+html.theme-c .tactical-card__eyebrow,
+html.theme-c .squad-shirt span,
+html.theme-c .mvp-last-card span,
+html.theme-c .featured-player span,
+html.theme-c .team-stats__kpi span,
+html.theme-c .payment-settings-grid span,
+html.theme-c .acta-score-grid span {
+  color: var(--c-gold);
+}
+
+html.theme-c .app-shell .acta-panel,
+html.theme-c .app-shell .acta-list,
+html.theme-c .app-shell .acta-row,
+html.theme-c .app-shell .last-match-card,
+html.theme-c .app-shell .team-stats,
+html.theme-c .app-shell .team-stats__rank-row,
+html.theme-c .app-shell .home-mvp-row,
+html.theme-c .app-shell .squad-shirt,
+html.theme-c .app-shell .player-modal-shirt {
+  border-color: var(--c-border);
+  background: var(--c-surface);
+  color: var(--c-text);
+}
+
+html.theme-c .topbar .btn,
+html.theme-c .topbar .btn-secondary {
+  border-color: var(--c-outline);
+  background: transparent;
+  color: var(--c-text-2);
+}
+
+/* Racha: blanco sobre colores más oscuros para pasar 4.5:1 */
+html.theme-c .form-dot { color: #fff; }
+html.theme-c .form-dot.is-win { background: #15803D; }
+html.theme-c .form-dot.is-loss { background: #B42318; }
+html.theme-c .form-dot.is-draw { background: #5B5B5B; }
+
+/* Estilo C · superficies que seguían claras */
+html.theme-c .last-match-card__chips span,
+html.theme-c .last-match-card__details span,
+html.theme-c .squad-statline span,
+html.theme-c .tactical-card__grid section,
+html.theme-c .home-mvp-row span,
+html.theme-c .match-compare article,
+html.theme-c .modal-mvp-list span,
+html.theme-c .team-stats__summary-grid article,
+html.theme-c .team-stats__rank,
+html.theme-c .team-stats__summary,
+html.theme-c .match-modal-summary,
+html.theme-c .match-modal-hero,
+html.theme-c .points-row,
+html.theme-c .rival-card,
+html.theme-c .honour-card__icon,
+html.theme-c .featured-player em {
+  border-color: var(--c-border);
+  background: var(--c-surface-2);
+  color: var(--c-text);
+}
+
+html.theme-c .acta-empty {
+  background: transparent;
+}
+
+html.theme-c .app-shell .topbar .btn,
+html.theme-c .app-shell .btn-secondary {
+  border-color: var(--c-outline);
+  background: transparent;
+  color: var(--c-text-2);
+}
+
+/* Barras de ranking: carril oscuro y relleno dorado */
+html.theme-c .mvp-rank-row__bar,
+html.theme-c .points-row__bar,
+html.theme-c .team-stats__rank-bar {
+  background: var(--c-line);
+}
+
+html.theme-c .mvp-rank-row__bar span,
+html.theme-c .points-row__bar span,
+html.theme-c .team-stats__rank-bar span {
+  background: var(--c-gold);
+}
+
+/* Podio MVP: número oscuro sobre dorado */
+html.theme-c .mvp-podium__place {
+  background: var(--c-gold);
+  color: var(--c-bg);
+}
+
+html.theme-c .match-modal-status {
+  color: #4ADE80;
+}
+
+/* Estilo C · últimos ajustes: botón Salir (regla por id) y acceso dorado */
+html.theme-c #logoutBtn {
+  border-color: var(--c-outline);
+  background: transparent;
+  color: var(--c-text-2);
+}
+
+html.theme-c .official-access-card.is-gold strong {
+  color: var(--c-gold);
+}
+
+/* Estilo C · M5: zonas táctiles de 44 px como mínimo */
+html.theme-c .calendar-filters button,
+html.theme-c .payment-actions button,
+html.theme-c .acta-panel__head .btn,
+html.theme-c .official-tabs button,
+html.theme-c .team-stats__tab {
+  min-height: 44px;
+}
+
+/* Estilo C · pestaña activa de la barra: solo texto dorado, como en el boceto C */
+html.theme-c .bottom-nav a.active,
+html.theme-c .bottom-nav a.active.admin-tab {
+  background: transparent;
+  box-shadow: none;
+  color: var(--c-gold);
+}

@@ -1,9 +1,9 @@
-const CACHE_NAME = 'inter-app-cache-v21';
+const CACHE_NAME = 'inter-app-cache-v22';
 const APP_ASSETS = [
   './',
   'index.html',
-  'style.css?v=21',
-  'script.js?v=21',
+  'style.css?v=22',
+  'script.js?v=22',
   'data.json',
   'manifest.json',
   'escudo.png',
