@@ -19,6 +19,8 @@ loadBrandFonts();
 const state = {
   data: null,
   session: null,
+  // Ideas para el partido: las del partido cargado y lo que cada uno lleva escrito sin guardar.
+  ideas: { matchId: null, rows: null, status: 'idle', drafts: {} },
   // Pantalla Staff
   staff: {
     jornadaMatchId: null,
@@ -2385,6 +2387,142 @@ function getActiveMatch(now = Date.now()) {
   const last = getLastPlayedMatch(now);
   if (last && now < getMatchSwitchTime(last).getTime()) return last;
   return getNextMatch(now) || getUpcomingMatch() || null;
+}
+
+// ===== Ideas para el partido =====
+// Plazo: se abre el día siguiente al partido anterior a las 09:00 (Madrid) y se cierra a la
+// hora del partido. Es la misma regla que public.match_ideas_opens_at() en Supabase.
+const IDEA_MAX_LENGTH = 300;
+const IDEA_CLOSED_MESSAGE = 'El partido ya ha empezado: las ideas están cerradas';
+const IDEA_EXAMPLES = [
+  'Presionar arriba los primeros 10 minutos',
+  'Salir rápido por la banda izquierda',
+  'Ojo con su 9: marcaje al hombre',
+  'Más balón al pie, menos pelotazo',
+  'Cerrar el centro y dejarles las bandas',
+  'Hablar mucho atrás en cada balón parado',
+  'Si vamos ganando, juntar líneas y aguantar',
+  'Tirar más desde fuera: su portero sale mal',
+  'Cambios cada 10 minutos para llegar frescos',
+  'Primer pase rápido al pivote para salir'
+];
+
+function getIdeasWindow(match) {
+  const kickoff = new Date(match?.date).getTime();
+  if (!match || Number.isNaN(kickoff)) return { opensAt: null, closesAt: null };
+  const previous = getMatches()
+    .filter((m) => isUuid(m.id) && new Date(m.date).getTime() < kickoff)
+    .sort((a, b) => new Date(b.date) - new Date(a.date))[0];
+  return { opensAt: previous ? getMatchSwitchTime(previous) : null, closesAt: new Date(kickoff) };
+}
+
+function isIdeasOpen(match, now = Date.now()) {
+  const { opensAt, closesAt } = getIdeasWindow(match);
+  if (!closesAt) return false;
+  return (!opensAt || now >= opensAt.getTime()) && now < closesAt.getTime();
+}
+
+// Cuenta caracteres como Postgres (char_length): un emoji es 1.
+function ideaLength(text) {
+  return [...String(text || '').trim()].length;
+}
+
+function isMissingTableError(error) {
+  const message = String(error?.message || '').toLowerCase();
+  return error?.code === '42P01' || error?.code === 'PGRST205'
+    || message.includes('could not find the table') || message.includes('does not exist');
+}
+
+async function loadMatchIdeas(matchId) {
+  if (!supabaseClient || !isUuid(matchId)) return;
+  const ideas = state.ideas;
+  const token = Symbol('ideas');
+  ideas.loadToken = token;
+  if (ideas.matchId !== matchId) ideas.rows = null;
+  ideas.matchId = matchId;
+  ideas.status = 'loading';
+  const { data, error } = await supabaseClient
+    .from('match_ideas')
+    .select('id,match_id,user_id,body,created_at,updated_at,hidden_at')
+    .eq('match_id', matchId)
+    .order('updated_at', { ascending: false });
+  if (ideas.loadToken !== token) return; // llegó otra carga más reciente
+  if (error) {
+    ideas.rows = [];
+    ideas.status = isMissingTableError(error) ? 'missing' : 'error';
+    if (ideas.status === 'error') console.error('[ideas] carga', error);
+    return;
+  }
+  ideas.rows = data || [];
+  ideas.status = 'ready';
+}
+
+async function saveMyIdea(matchId, text) {
+  const userId = getSessionUser()?.id;
+  const match = getMatches().find((m) => m.id === matchId);
+  if (!supabaseClient || !isUuid(matchId) || !userId || !match) {
+    showToast('No se pudo guardar la idea', 'error');
+    return false;
+  }
+  if (!isIdeasOpen(match)) {
+    showToast(IDEA_CLOSED_MESSAGE, 'error');
+    return false;
+  }
+  const body = String(text || '').trim();
+  if (ideaLength(body) > IDEA_MAX_LENGTH) {
+    showToast(`Máximo ${IDEA_MAX_LENGTH} caracteres`, 'error');
+    return false;
+  }
+  if (state.ideas.matchId !== matchId || !Array.isArray(state.ideas.rows)) await loadMatchIdeas(matchId);
+  const mine = (state.ideas.rows || []).find((row) => row.user_id === userId);
+  if (!body && !mine) {
+    delete state.ideas.drafts[matchId];
+    return true;
+  }
+  const table = supabaseClient.from('match_ideas');
+  const request = !body
+    ? table.delete().eq('id', mine.id).select('id')
+    : mine
+      ? table.update({ body }).eq('id', mine.id).select('id')
+      : table.insert({ match_id: matchId, user_id: userId, body }).select('id');
+  const { data, error } = await request;
+  // Con RLS, cambiar o borrar fuera de plazo no da error: no toca ninguna fila.
+  if (error || !data?.length) {
+    if (error) console.error('[ideas] guardar', error);
+    showToast(!error || isRlsPermissionError(error) ? IDEA_CLOSED_MESSAGE : 'No se pudo guardar la idea', 'error');
+    return false;
+  }
+  delete state.ideas.drafts[matchId];
+  showToast(body ? 'Idea guardada' : 'Idea borrada', 'success');
+  await loadMatchIdeas(matchId);
+  return true;
+}
+
+async function setIdeaHidden(ideaId, hidden) {
+  if (!supabaseClient || !ideaId) return false;
+  const { error } = await supabaseClient.rpc('set_match_idea_hidden', { p_idea_id: ideaId, p_hidden: Boolean(hidden) });
+  if (error) {
+    console.error('[ideas] quitar', error);
+    showToast(isRlsPermissionError(error) ? 'Solo el staff puede quitar ideas' : 'No se pudo cambiar la idea', 'error');
+    return false;
+  }
+  showToast(hidden ? 'Idea quitada' : 'Idea visible otra vez', 'success');
+  if (state.ideas.matchId) await loadMatchIdeas(state.ideas.matchId);
+  return true;
+}
+
+// «#10 dani» (jugador vinculado a la cuenta); si no hay, el nombre de la cuenta.
+function getIdeaAuthor(userId) {
+  const profile = (state.staff.profiles || []).find((p) => p.id === userId);
+  const player = profile?.player_id ? (state.data?.players || []).find((p) => p.id === profile.player_id) : null;
+  if (player) return { label: `${player.dorsal ? `#${player.dorsal} ` : ''}${player.name}`, isCoach: isCoach(player) };
+  return { label: profile?.display_name || 'Jugador', isCoach: String(profile?.role || '').toLowerCase() === 'coach' };
+}
+
+// Tres ejemplos de guía, siempre los mismos para el mismo partido.
+function getIdeaExamples(matchId) {
+  const start = Math.abs(hashString(matchId || '')) % IDEA_EXAMPLES.length;
+  return [0, 3, 7].map((offset) => IDEA_EXAMPLES[(start + offset) % IDEA_EXAMPLES.length]);
 }
 
 // Partido por defecto de Convocatoria y del editor de alineación.
