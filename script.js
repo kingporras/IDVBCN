@@ -3,39 +3,23 @@ const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_Bbt2M-26ya-1CE4DqZDgFg_wf7Gc6gq
 const supabaseClient = window.supabase?.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const AUTH_EMAIL_DOMAIN = '@gmail.com';
 
-// ===== Beta (pasos 5c y 6): pantalla Staff y estilo C solo para quien la active =====
-// ?beta=1 la activa en este móvil (se recuerda), ?beta=0 la desactiva.
-function readBetaFlag() {
-  const qs = new URLSearchParams(window.location.search);
-  try {
-    if (qs.get('beta') === '1') localStorage.setItem('IDV_BETA', '1');
-    if (qs.get('beta') === '0') localStorage.removeItem('IDV_BETA');
-    return localStorage.getItem('IDV_BETA') === '1';
-  } catch {
-    return qs.get('beta') === '1';
-  }
-}
-const BETA_ENABLED = readBetaFlag();
-
-// Estilo C (D16 · Vitrina dorada): solo en beta. Fuentes, color de la barra del móvil y zonas seguras (M1).
-function applyBetaTheme() {
-  if (!BETA_ENABLED) return;
-  document.documentElement.classList.add('theme-c');
+// ===== Estilo C (D16 · Vitrina dorada) y pantalla Staff: para todos desde la puesta en marcha =====
+// La clase theme-c, el color de la barra y las zonas seguras (M1) van en index.html.
+// Aquí solo se cargan las fuentes sin bloquear la carga y se borra la marca de la beta.
+function loadBrandFonts() {
   const fonts = document.createElement('link');
   fonts.rel = 'stylesheet';
   fonts.href = 'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Manrope:wght@400;500;600;700;800&display=swap';
   document.head.appendChild(fonts);
-  const themeColor = document.querySelector('meta[name="theme-color"]') || document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'theme-color' }));
-  themeColor.content = '#070707';
-  const viewport = document.querySelector('meta[name="viewport"]');
-  if (viewport && !viewport.content.includes('viewport-fit')) viewport.content += ', viewport-fit=cover';
+  document.documentElement.classList.add('theme-c');
+  try { localStorage.removeItem('IDV_BETA'); } catch { /* sin almacenamiento: nada que limpiar */ }
 }
-applyBetaTheme();
+loadBrandFonts();
 
 const state = {
   data: null,
   session: null,
-  // Pantalla Staff (beta)
+  // Pantalla Staff
   staff: {
     jornadaMatchId: null,
     mvpMatchId: null,
@@ -1120,7 +1104,7 @@ async function saveActa() {
 }
 
 async function openAdminActaForMatch(matchId) {
-  if (!(BETA_ENABLED ? isStaff() : isAdmin())) return showToast('Solo staff', 'error');
+  if (!isStaff()) return showToast('Solo staff', 'error');
   if (!isUuid(matchId)) return showToast('Este partido no es UUID', 'error');
   state.actaEditor.selectedMatchId = matchId;
   await hydrateActaEditorFromDb(matchId, { force: true });
@@ -2159,7 +2143,8 @@ async function loadPaymentsData(force = false) {
     };
   }
 
-  if ((window.location.hash.replace('#', '') || 'home') === 'admin') renderAdmin();
+  // Al llegar las cuotas, repinta Staff (antes solo miraba #admin y #staff/cuotas no se refrescaba).
+  if (isAdminViewHash()) renderAdmin();
 }
 
 function readPaymentSettingsInputs() {
@@ -2548,9 +2533,9 @@ function renderAuthDebugPanel() {
 
 function route() {
   const hash = window.location.hash.replace('#', '') || 'home';
-  // #staff y #staff/<pestaña> (beta) usan la misma vista que #admin.
+  // #staff y #staff/<pestaña> usan la vista Staff; el antiguo #admin también lleva a ella.
   const isAdminHash = isAdminViewHash(hash);
-  const adminEnabled = state.profileStatus === 'ready' && (BETA_ENABLED ? isStaff() : isAdmin());
+  const adminEnabled = state.profileStatus === 'ready' && isStaff();
   const view = isAdminHash ? (adminEnabled ? 'admin' : 'home') : hash;
 
   document.querySelectorAll('.view').forEach((el) => el.classList.toggle('active', el.dataset.view === view));
@@ -3458,33 +3443,6 @@ function renderLineupEditor() {
   if (tacticPanel) tacticPanel.innerHTML = renderTacticalInsight(formation, { title: 'Consejos/tácticas' });
 }
 
-function renderAdminDashboardCards() {
-  const cards = [
-    ['Acta del partido', 'Resultado, goles, asistencias y tarjetas desde una sola publicación.', 'Operativo'],
-    ['Alineación por partido', 'Formaciones F7, pizarra táctica y consejos automáticos.', 'Operativo'],
-    ['Imagen convocatoria', 'Cartel 1080x1350 con escudo, rival, fecha y alineación.', 'Operativo'],
-    ['Pagos / Cuotas', 'Cuota editable, pago único o dividido y control admin.', state.payments.status === 'ready' ? 'Listo' : 'SQL pendiente']
-  ];
-  return `
-    <section class="admin-command-card card">
-      <div>
-        <span>Panel de gestión</span>
-        <h2>Centro operativo Inter</h2>
-        <p>Todo lo importante sigue en módulos separados para no mezclar actas, alineaciones, pagos y contenido.</p>
-      </div>
-      <div class="admin-command-grid">
-        ${cards.map(([title, text, status]) => `
-          <article>
-            <strong>${escapeHtml(title)}</strong>
-            <p>${escapeHtml(text)}</p>
-            <span>${escapeHtml(status)}</span>
-          </article>
-        `).join('')}
-      </div>
-    </section>
-  `;
-}
-
 function renderPaymentsAdminSection() {
   if (state.payments.status === 'idle') loadPaymentsData();
   const settings = getPaymentSettings();
@@ -3664,15 +3622,15 @@ async function setPlayerActive(playerId, active) {
 }
 
 // ===== Admin / Staff =====
-// Las secciones (acta, alineación, cartel) se pintan y se enlazan con funciones
-// propias para usarlas tanto en el Admin de siempre como en la pantalla Staff (beta).
+// Las secciones (acta, alineación, cartel, plantilla, cuotas) se pintan y se enlazan
+// con funciones propias que reutiliza la pantalla Staff.
 
 function isAdminViewHash(hash = (window.location.hash.replace('#', '') || 'home')) {
   return hash === 'admin' || hash === 'staff' || hash.startsWith('staff/');
 }
 
 function staffHash(tab) {
-  return BETA_ENABLED ? `#staff/${tab}` : '#admin';
+  return `#staff/${tab}`;
 }
 
 function getProfileName(userId) {
@@ -3698,7 +3656,7 @@ function renderActaSectionHtml() {
 
   // Autoría del acta (pantalla Staff): quién la publicó y cuándo.
   let authorLine = '';
-  if (BETA_ENABLED && actaMatch && isUuid(actaMatch.id)) {
+  if (actaMatch && isUuid(actaMatch.id)) {
     const report = state.staff.reports[actaMatch.id];
     if (report === undefined) ensureStaffReport(actaMatch.id);
     if (report && report.published_at) {
@@ -3715,7 +3673,7 @@ function renderActaSectionHtml() {
           <p class="muted">${escapeHtml(notice)}</p>
           ${authorLine}
         </div>
-        <span class="acta-pill">${BETA_ENABLED ? 'Staff' : 'Admin'}</span>
+        <span class="acta-pill">Staff</span>
       </div>
       ${matches.length ? `
         <label for="actaMatchSelector">Partido</label>
@@ -3836,8 +3794,8 @@ function bindLineupSection() {
     hydrateLineupEditor(matchId, { force: true });
     renderLineupEditor();
     renderHome();
-    if (BETA_ENABLED && isAdminViewHash()) renderAdmin();
-    showToast(BETA_ENABLED ? 'Alineación publicada' : 'Alineación guardada', 'success');
+    if (isAdminViewHash()) renderAdmin();
+    showToast('Alineación publicada', 'success');
   });
   renderLineupEditor();
 }
@@ -3879,36 +3837,15 @@ function bindImageSection() {
 function renderAdmin() {
   const adminTab = document.querySelector('.admin-tab');
   const adminView = document.querySelector('[data-view="admin"]');
-  // Sin beta: el Admin de siempre, solo para el admin. Con beta: Staff, para admin y entrenadores.
-  const allowed = BETA_ENABLED ? isStaff() : isAdmin();
+  // Staff, para el admin y los entrenadores (el Admin antiguo se retiró en la puesta en marcha).
+  const allowed = isStaff();
   adminTab?.classList.toggle('hidden', !allowed);
   adminView?.classList.toggle('hidden', !allowed);
-  if (adminTab) {
-    adminTab.setAttribute('href', BETA_ENABLED ? '#staff' : '#admin');
-    const label = adminTab.querySelector('span:last-child');
-    if (label) label.textContent = BETA_ENABLED ? 'Staff' : 'Admin';
-  }
   if (!allowed || !adminView) return;
-
-  if (BETA_ENABLED) {
-    renderStaff(adminView);
-    return;
-  }
-
-  adminView.innerHTML = `
-    ${renderAdminDashboardCards()}
-    ${renderActaSectionHtml()}
-    ${renderLineupSectionHtml()}
-    ${renderImageSectionHtml()}
-    ${renderAdminSquadSection()}
-    ${renderPaymentsAdminSection()}
-  `;
-  bindActaSection(renderAdmin);
-  bindLineupSection();
-  bindImageSection();
+  renderStaff(adminView);
 }
 
-// ===== Pantalla Staff (paso 5c · beta) =====
+// ===== Pantalla Staff (paso 5c) =====
 
 const STAFF_TABS = [
   { id: 'jornada', label: 'Jornada' },
@@ -4826,7 +4763,7 @@ async function generateInstagramPoster(matchId) {
 }
 
 function openAdminLineupForMatch(matchId) {
-  if (!(BETA_ENABLED ? isStaff() : isAdmin())) return showToast('Solo staff', 'error');
+  if (!isStaff()) return showToast('Solo staff', 'error');
   if (!isUuid(matchId)) return showToast('Este partido no es UUID', 'error');
   state.lineupEditor.selectedMatchId = matchId;
   state.lineupEditor.selectedMatchAuto = false;
@@ -5055,7 +4992,7 @@ function openMatchModal(matchId) {
   }
 
   const adminZone = $('modalAdminEdit');
-  const adminMode = BETA_ENABLED ? isStaff() : isAdmin();
+  const adminMode = isStaff();
   adminZone.classList.toggle('hidden', !adminMode);
   $('openLineupEditorFromModalBtn').classList.toggle('hidden', !adminMode);
   $('openLineupEditorFromModalBtn').textContent = 'Editar alineación';
@@ -5281,7 +5218,7 @@ function bindEvents() {
       return;
     }
 
-    // --- Pantalla Staff (beta) ---
+    // --- Pantalla Staff ---
     if (btn.dataset.action === 'staff-tab') {
       window.location.hash = `#staff/${btn.dataset.tab || 'jornada'}`;
       return;
@@ -5482,9 +5419,9 @@ function bindEvents() {
   $('closeModalBtn')?.addEventListener('click', () => $('matchModal')?.close());
   $('closePlayerModalBtn')?.addEventListener('click', () => $('playerModal')?.close());
   window.addEventListener('hashchange', route);
-  // Staff (beta): cada pestaña tiene su ruta y solo se pinta la abierta.
+  // Staff: cada pestaña tiene su ruta y solo se pinta la abierta.
   window.addEventListener('hashchange', () => {
-    if (BETA_ENABLED && isAdminViewHash()) renderAdmin();
+    if (isAdminViewHash()) renderAdmin();
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') scheduleAutoRefreshOnForeground('visibilitychange');

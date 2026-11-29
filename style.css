@@ -1740,8 +1740,7 @@ main {
 }
 
 .featured-player span,
-.honours-showcase__hero span,
-.admin-command-card span {
+.honours-showcase__hero span {
   display: block;
   color: #7b5b08;
   font-size: .72rem;
@@ -1860,57 +1859,6 @@ main {
   margin: 4px 0 0;
   color: #315879;
   font-size: .82rem;
-}
-
-.admin-command-card {
-  display: grid;
-  gap: 14px;
-  color: #fff;
-  background:
-    radial-gradient(circle at 18% 16%, rgba(216,180,65,.3), transparent 34%),
-    linear-gradient(135deg, #0f2d49, #1e74b8);
-}
-
-.admin-command-card h2,
-.admin-command-card p {
-  margin: 0;
-}
-
-.admin-command-card p {
-  color: rgba(255,255,255,.78);
-}
-
-.admin-command-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.admin-command-grid article {
-  min-height: 104px;
-  border-radius: 16px;
-  border: 1px solid rgba(255,255,255,.18);
-  background: rgba(255,255,255,.12);
-  padding: 10px;
-}
-
-.admin-command-grid strong,
-.admin-command-grid p,
-.admin-command-grid span {
-  color: #fff;
-}
-
-.admin-command-grid p {
-  margin: 5px 0 8px;
-  font-size: .76rem;
-}
-
-.admin-command-grid span {
-  display: inline-flex;
-  border-radius: 999px;
-  background: rgba(216,180,65,.22);
-  border: 1px solid rgba(216,180,65,.34);
-  padding: 3px 7px;
 }
 
 .payment-settings-grid {
@@ -2053,8 +2001,7 @@ main {
   .player-modal-stats,
   .modal-kpi-grid,
   .payment-summary-grid,
-  .payment-settings-grid,
-  .admin-command-grid {
+  .payment-settings-grid {
     grid-template-columns: 1fr;
   }
 
@@ -2355,7 +2302,7 @@ main {
   font-weight: 700;
 }
 
-/* ===== Paso 5c · Pantalla Staff (beta) ===== */
+/* ===== Paso 5c · Pantalla Staff ===== */
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -2563,7 +2510,7 @@ main {
 }
 
 /* =====================================================================
-   Paso 6 · Estilo C «Vitrina dorada» (D16) — solo con la beta (html.theme-c)
+   Paso 6 · Estilo C «Vitrina dorada» (D16) — para todos (html.theme-c en index.html)
    Negro profundo, dorado como color principal, rojo solo para el botón
    principal y los avisos. Bebas Neue en títulos y números (nunca en nombres
    ni textos largos, M3) y Manrope en el texto. El escudo no se recolorea:
@@ -2687,8 +2634,6 @@ html.theme-c .club-pulse,
 html.theme-c .featured-player,
 html.theme-c .empty-state,
 html.theme-c .banner,
-html.theme-c .admin-command-card,
-html.theme-c .admin-command-grid article,
 html.theme-c .honours-showcase__hero,
 html.theme-c .player-modal-hero,
 html.theme-c .player-modal-achievements span,

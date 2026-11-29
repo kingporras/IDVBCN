@@ -8,7 +8,13 @@ SPA en **HTML + CSS + JavaScript**, sin React, sin Vite y sin framework. Está p
 python -m http.server 4173
 ```
 
-Abrir: `http://localhost:4173`
+(o cualquier servidor estático, por ejemplo `npx http-server -p 4173`). Abrir: `http://localhost:4173`
+
+Ojo: en local la app usa la base de datos real. Las pruebas de escritura se hacen con un partido
+futuro y se deja todo como estaba.
+
+La descripción funcional de la app (plantilla, roles, pantallas y reglas de la jornada) está en
+[`DOSSIER.md`](DOSSIER.md).
 
 ## Publicar en GitHub Pages
 
@@ -35,14 +41,27 @@ Para activar los módulos nuevos de plataforma, pega **todo** `supabase_platform
 
 Inter TV e Inter AI se retiraron de la app (paso 5 del prompt maestro, D6). Sus tablas (`inter_tv_assets`, `player_media` y la de contenido IA) se conservan en Supabase, pero la app ya no las lee ni las escribe.
 
-## Smoke test recomendado
+Cambios del prompt maestro (cada uno con su `_rollback.sql`, que solo quita lo que añadió):
+- `supabase_20261130_plantilla_roles.sql`: `players.role` y bajas sin perder historial.
+- `supabase_20261130_actas_calendario.sql`: datos de actas y calendario.
+- `supabase_20261130_mvp_sin_autovoto.sql`: sin autovoto y entrenadores no votables.
+- `supabase_20261201_campo_tactico.sql`: `matches.lineup_formation` y `save_lineup()`.
+- `supabase_20261202_staff_permisos.sql`: `is_staff()`, cierre de convocatoria, autoría de alineación y cierre del MVP.
+- `supabase_20261203_transporte_jornada.sql`: `attendance.comes_by_car` y ventana del MVP hasta el domingo 23:59.
+- `supabase_20261204_entrenadores_coach.sql`: Karlos y Supi pasan a `coach` (después de publicar la v24).
 
-- Login jugador y login admin.
-- Home: próximo partido, actualizar app, mensaje, jugador destacado, último partido.
-- Convocatoria: Voy, Duda y No voy.
-- Calendario: filtros y modal de partido.
+## Publicar un cambio
+
+Rama nueva y pull request (nunca push directo a `main`), subir la versión de caché en
+`service-worker.js` y en los `?v=` de `index.html`, y publicar de lunes a miércoles. Primero el
+SQL (solo añade cosas) y después el código. Vuelta atrás: revertir el pull request y subir la caché.
+
+## Smoke test recomendado (5 minutos, en un móvil real)
+
+- Login jugador → Convocatoria: Voy (y «¿Vienes en coche?»), Duda y No voy.
+- Home: partido, «Actualizar app», resumen de la convocatoria, alineación publicada, último partido.
+- Calendario: filtros y ficha de partido.
 - Club: estadísticas, palmarés, ranking, plantilla, rivales y enlaces oficiales.
-- MVP: voto, ranking, podio y último MVP.
-- Admin: acta, alineación, imagen convocatoria, plantilla y pagos.
-- Generar imagen convocatoria PNG.
-- Recargar app con service worker activo.
+- MVP: votar y ver el ranking.
+- Login staff → Staff: Jornada (convocatoria, publicar alineación, cartel PNG), Partido (acta y MVP), Plantilla y, como admin, Cuotas.
+- Recargar la app con el service worker activo.

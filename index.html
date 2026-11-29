@@ -1,10 +1,11 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" class="theme-c">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#070707" />
   <title>EL INTER DE VERDUN</title>
-  <link rel="stylesheet" href="style.css?v=23" />
+  <link rel="stylesheet" href="style.css?v=24" />
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="escudo.png" />
 </head>
@@ -177,7 +178,7 @@
       <a href="#calendario" data-tab="calendario"><span class="nav-ico" aria-hidden="true">&#128197;</span><span>Cal</span></a>
       <a href="#club" data-tab="club"><span class="nav-ico" aria-hidden="true">&#128737;</span><span>Club</span></a>
       <a href="#mvp" data-tab="mvp"><span class="nav-ico" aria-hidden="true">&#9733;</span><span>MVP</span></a>
-      <a href="#admin" data-tab="admin" class="admin-tab"><span class="nav-ico" aria-hidden="true">&#9881;</span><span>Admin</span></a>
+      <a href="#staff" data-tab="admin" class="admin-tab hidden"><span class="nav-ico" aria-hidden="true">&#9881;</span><span>Staff</span></a>
     </nav>
   </div>
 
@@ -210,7 +211,7 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="script.js?v=23"></script>
+  <script src="script.js?v=24"></script>
   <script>
     if ('serviceWorker' in navigator) {
       let swRefreshTriggered = false;
