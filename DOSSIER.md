@@ -145,7 +145,7 @@ del iPhone.
 | 5c + 6 · Staff y estilo C | kingporras/IDVBCN#49 | Pantalla Staff de 4 pestañas y estilo C, primero solo con `?beta=1` |
 | 7 + 8 · Coche y jornada | kingporras/IDVBCN#50 | «¿Vienes en coche?», partido activo automático y ventana del MVP |
 | Puesta en marcha + 9 · Limpieza | kingporras/IDVBCN#51 | Staff y estilo C para todos, Admin antiguo retirado, Karlos y Supi a `coach`, `data.json` fuera de la caché, este dossier |
-| Diseño 2026 + decisiones del club | rama `decisiones-club-j14` | Fondo y escudo 2026, iconos de la app, J14 suspendida |
+| Diseño 2026 + decisiones del club | kingporras/IDVBCN#52 | Fondo y escudo 2026, Home y barra como la referencia, iconos de la app, J14 suspendida |
 
 ## Notas
 

@@ -1401,9 +1401,9 @@ function renderHomeClubPulse(nextMatch) {
   const container = $('homeClubPulse');
   if (!container) return;
   const seed = `${state.clubMessageSeed}:${nextMatch?.id || 'general'}`;
+  // Diseño 2026: sin escudo en esta tarjeta (ya está en el fondo y en la barra).
   container.innerHTML = `
     <div class="club-pulse">
-      <img src="escudo-2026.png" alt="Escudo del Inter de Verdun" />
       <div>
         <span>Mensaje del club</span>
         <strong>${escapeHtml(getClubMessage(seed))}</strong>
@@ -1428,13 +1428,32 @@ function renderHomeAttendanceSummary(nextMatch) {
     container.innerHTML = '<span class="muted">Convocatoria cargando...</span>';
     return;
   }
+  // Diseño 2026: cuatro cuadros de color (cifra y texto) y debajo coche y cierre.
+  const tile = (value, label, kind) => `<span class="home-att-tile is-${kind}"><strong>${value}</strong>${label}</span>`;
+  const notes = [];
+  if (counts.cars != null) notes.push(`${counts.cars} en coche`);
+  const closeText = getHomeAttendanceCloseText(nextMatch);
+  if (closeText) notes.push(closeText);
   container.innerHTML = `
-    <span>${counts.yes} voy</span>
-    <span>${counts.maybe} dudas</span>
-    <span>${counts.no} no voy</span>
-    <span>${counts.pending} pendientes</span>
-    ${counts.cars == null ? '' : `<span>${counts.cars} en coche</span>`}
+    <div class="home-att-tiles">
+      ${tile(counts.yes, 'Voy', 'yes')}
+      ${tile(counts.maybe, 'Dudas', 'maybe')}
+      ${tile(counts.no, 'No voy', 'no')}
+      ${tile(counts.pending, 'Pendientes', 'pending')}
+    </div>
+    ${notes.length ? `<p class="home-att-note">${escapeHtml(notes.join(' · '))}</p>` : ''}
   `;
+}
+
+// «Cierra el jueves a las 23:59» (hora de Madrid) o «Convocatoria cerrada».
+function getHomeAttendanceCloseText(match) {
+  if (!match) return '';
+  if (!isAttendanceOpen(match)) return 'Convocatoria cerrada';
+  const deadline = getAttendanceDeadline(match);
+  if (!deadline || Number.isNaN(deadline.getTime())) return '';
+  const weekday = deadline.toLocaleDateString('es-ES', { timeZone: 'Europe/Madrid', weekday: 'long' });
+  const time = deadline.toLocaleTimeString('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' });
+  return `Cierra el ${weekday} a las ${time}`;
 }
 
 async function maybeLoadHomeAttendanceSummary(matchId) {
@@ -1548,26 +1567,11 @@ function getTeamLogo(teamName) {
   const isInter = lower.includes('inter') || lower === 'inter de verdun';
   if (isInter) return 'escudo-2026.png';
   const initials = getTeamInitials(normalized);
-  const palettes = [
-    ['#163f65', '#4da3ff'],
-    ['#0f4c5c', '#5ed3b5'],
-    ['#4c3f91', '#9b8cff'],
-    ['#5a3d12', '#d4af37'],
-    ['#7a2443', '#ff7aaa'],
-    ['#204b2d', '#6ed08d']
-  ];
-  const palette = palettes[Math.abs(hashString(normalized)) % palettes.length];
+  // Diseño 2026: rivales en círculo oscuro con borde y siglas doradas (como la referencia).
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
-      <defs>
-        <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="${palette[0]}"/>
-          <stop offset="100%" stop-color="${palette[1]}"/>
-        </linearGradient>
-      </defs>
-      <rect width="160" height="160" rx="80" fill="url(#g)"/>
-      <circle cx="80" cy="80" r="68" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="6"/>
-      <text x="80" y="94" text-anchor="middle" font-family="Arial, sans-serif" font-size="52" font-weight="800" fill="#fff">${initials}</text>
+      <circle cx="80" cy="80" r="75" fill="#1E1E1E" stroke="#D9B44A" stroke-width="6"/>
+      <text x="80" y="96" text-anchor="middle" font-family="Arial, sans-serif" font-size="52" font-weight="800" fill="#F0CF6B">${initials}</text>
     </svg>
   `.trim();
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
@@ -1622,11 +1626,17 @@ function renderMatchdayCard(match, options = {}) {
   const display = getMatchDisplay(match);
   const compact = Boolean(options.compact);
   const round = getMatchRound(match);
+  const side = match.home ? 'Casa' : 'Fuera';
+  // Home (diseño 2026): una sola etiqueta «J12 · Fuera»; el título de la tarjeta ya dice
+  // si es el próximo partido o el de la jornada.
+  const top = options.hero
+    ? `<span>${round ? `J${round} · ` : ''}${escapeHtml(side)}</span>`
+    : `<span>${round ? `J${round} · ` : ''}${escapeHtml(display.status)}</span>
+        <small>${escapeHtml(side)}</small>`;
   return `
-    <div class="matchday-card ${compact ? 'matchday-card--compact' : ''}">
+    <div class="matchday-card ${compact ? 'matchday-card--compact' : ''} ${options.hero ? 'matchday-card--hero' : ''}">
       <div class="matchday-card__top">
-        <span>${round ? `J${round} · ` : ''}${escapeHtml(display.status)}</span>
-        <small>${escapeHtml(match.home ? 'Casa' : 'Fuera')}</small>
+        ${top}
       </div>
       <div class="matchday-card__teams">
         ${renderTeamIdentity(display.localTeam, 'is-local')}
@@ -2540,7 +2550,12 @@ function route() {
   const view = isAdminHash ? (adminEnabled ? 'admin' : 'home') : hash;
 
   document.querySelectorAll('.view').forEach((el) => el.classList.toggle('active', el.dataset.view === view));
-  document.querySelectorAll('.bottom-nav a').forEach((el) => el.classList.toggle('active', el.dataset.tab === view));
+  document.querySelectorAll('.bottom-nav a').forEach((el) => {
+    const isActive = el.dataset.tab === view;
+    el.classList.toggle('active', isActive);
+    if (isActive) el.setAttribute('aria-current', 'page');
+    else el.removeAttribute('aria-current');
+  });
   // En Home la cabecera deja libre la parte de arriba para que se vea el escudo del fondo.
   $('app')?.classList.toggle('is-home', view === 'home');
 }
@@ -2587,7 +2602,7 @@ function renderHome() {
   renderHomeLastMatch();
   renderHomeFeaturedPlayer();
 
-  if ($('homeMatchCard')) $('homeMatchCard').innerHTML = renderMatchdayCard(nextMatch);
+  if ($('homeMatchCard')) $('homeMatchCard').innerHTML = renderMatchdayCard(nextMatch, { hero: true });
   $('nextMatchText').textContent = nextMatch ? `vs ${nextMatch.rival}` : 'Sin partido próximo';
   if ($('nextMatchMeta')) {
     $('nextMatchMeta').textContent = nextMatch
