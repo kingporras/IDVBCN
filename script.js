@@ -1647,6 +1647,24 @@ function getVotesTotals() {
   return state.mvp.globalTotals || {};
 }
 
+// Contador MVP único para todas las pantallas: votos reales recibidos en mvp_votes.
+// (La columna players.mvps no se usa: está a 0 y no se actualiza.)
+function getPlayerMvpCount(playerId) {
+  return Number(getVotesTotals()[String(playerId || '')] || 0);
+}
+
+// Motivo por el que no se puede votar a un jugador, o null si se puede.
+// Se compara con profiles.player_id del usuario conectado, nunca por nombre.
+function getMvpVoteBlockReason(playerId) {
+  const player = getPlayers().find((p) => p.id === String(playerId || ''));
+  if (!player) return 'Jugador no encontrado.';
+  const ownPlayerId = getSessionUser()?.playerId;
+  if (ownPlayerId && player.id === ownPlayerId) return 'No puedes votarte a ti mismo.';
+  if (isCoach(player)) return 'Los entrenadores no pueden recibir votos MVP.';
+  if (!isPlayerActive(player)) return `${player.name} está de baja y no se le puede votar.`;
+  return null;
+}
+
 function formatTeamStatValue(value, type) {
   if (type === 'attendance') return `${Number(value || 0)} asist.`;
   return Number(value || 0);
@@ -1828,7 +1846,7 @@ function getPlayerScoreRows(players = getPlayers()) {
   return players.map((player) => {
     const goals = Number(player?.stats?.goles || 0);
     const assists = Number(player?.stats?.asistencias || 0);
-    const mvp = Number(votes[player.id] ?? player?.stats?.mvps ?? 0);
+    const mvp = Number(votes[player.id] || 0);
     const confirmed = Number(attendance[player.id] || 0);
     const points = goals * 3 + assists * 2 + mvp * 5 + confirmed;
     return { ...player, goals, assists, mvp, confirmed, points };
@@ -2244,7 +2262,7 @@ function getInterTvSlides(type, options = {}) {
   if (type === 'player') {
     return [
       { kicker: 'Jugador', title: player?.name || 'Plantilla Inter', body: player?.position || 'Siempre listo para competir.' },
-      { kicker: 'Temporada', title: `${player?.goals || player?.stats?.goles || 0}G · ${player?.assists || player?.stats?.asistencias || 0}A`, body: `${player?.mvp || player?.stats?.mvps || 0} MVP y compromiso de equipo.` },
+      { kicker: 'Temporada', title: `${player?.goals || player?.stats?.goles || 0}G · ${player?.assists || player?.stats?.asistencias || 0}A`, body: `${getPlayerMvpCount(player?.id)} MVP y compromiso de equipo.` },
       { kicker: 'Inter TV', title: 'Carta del jugador', body: 'Orgullo de vestuario, intensidad y confianza.' }
     ];
   }
@@ -2342,7 +2360,7 @@ function renderHomeFeaturedPlayer() {
       <div>
         <span>Jugador destacado</span>
         <strong>${escapeHtml(player.name)}</strong>
-        <small>${player.goals || player.stats?.goles || 0}G · ${player.assists || player.stats?.asistencias || 0}A · ${player.mvp || player.stats?.mvps || 0}MVP</small>
+        <small>${player.goals || player.stats?.goles || 0}G · ${player.assists || player.stats?.asistencias || 0}A · ${getPlayerMvpCount(player.id)}MVP</small>
         ${achievements.length ? `<em>${escapeHtml(achievements[0])}</em>` : ''}
       </div>
     </button>
@@ -2855,7 +2873,6 @@ function renderClub() {
   const scoreRows = getPlayerScoreRows(getPlayers());
   const players = getActivePlayers().sort((a, b) => (a.dorsal || 999) - (b.dorsal || 999));
   $('squadList').innerHTML = players.length ? players.map((p) => {
-    const row = scoreRows.find((item) => item.id === p.id) || {};
     const achievements = getPlayerAchievements(p, scoreRows);
     return `
       <li class="squad-list-item">
@@ -2871,7 +2888,7 @@ function renderClub() {
             <div class="squad-statline">
               <span><strong>${p.stats.goles || 0}</strong> G</span>
               <span><strong>${p.stats.asistencias || 0}</strong> A</span>
-              <span><strong>${row.mvp || p.stats.mvps || 0}</strong> MVP</span>
+              <span><strong>${getPlayerMvpCount(p.id)}</strong> MVP</span>
               <span><strong>${p.stats.amarillas || 0}</strong> TA</span>
               <span><strong>${p.stats.rojas || 0}</strong> TR</span>
             </div>
@@ -2886,41 +2903,52 @@ function renderClub() {
   renderOfficialLeaguePanel();
 }
 
+let mvpLoadSeq = 0;
+
 async function loadMvpData(selectedMatchId) {
   state.mvp.selectedMatchId = selectedMatchId || state.mvp.selectedMatchId;
-  state.mvp.votesByPlayerForSelected = {};
-  state.mvp.votesByMatch = {};
-  state.mvp.globalTotals = {};
-  state.mvp.userVotesByMatch = {};
+  // Si se lanzan dos cargas a la vez, solo la última escribe el estado.
+  // Antes las dos sumaban sobre el mismo objeto y el contador salía doble.
+  const loadId = ++mvpLoadSeq;
+  const empty = () => ({ votesByPlayerForSelected: {}, votesByMatch: {}, globalTotals: {}, userVotesByMatch: {} });
 
-  if (!supabaseClient) return;
+  if (!supabaseClient) {
+    Object.assign(state.mvp, empty());
+    return;
+  }
 
   const { data, error } = await supabaseClient
     .from('mvp_votes')
     .select('match_id,voter_user_id,voted_player_id');
 
+  if (loadId !== mvpLoadSeq) return;
+
   if (error) {
     console.error(error);
+    Object.assign(state.mvp, empty());
     showToast(error.message || 'Error cargando votos MVP', 'error');
     return;
   }
 
+  const next = empty();
+  const sessionUserId = getSessionUser()?.id;
   (data || []).forEach((row) => {
     const playerId = String(row.voted_player_id || '');
     if (!playerId) return;
-    state.mvp.globalTotals[playerId] = (state.mvp.globalTotals[playerId] || 0) + 1;
+    next.globalTotals[playerId] = (next.globalTotals[playerId] || 0) + 1;
     if (row.match_id) {
       const matchId = String(row.match_id);
-      if (!state.mvp.votesByMatch[matchId]) state.mvp.votesByMatch[matchId] = {};
-      state.mvp.votesByMatch[matchId][playerId] = (state.mvp.votesByMatch[matchId][playerId] || 0) + 1;
-      if (row.voter_user_id === getSessionUser()?.id) {
-        state.mvp.userVotesByMatch[matchId] = playerId;
+      if (!next.votesByMatch[matchId]) next.votesByMatch[matchId] = {};
+      next.votesByMatch[matchId][playerId] = (next.votesByMatch[matchId][playerId] || 0) + 1;
+      if (row.voter_user_id === sessionUserId) {
+        next.userVotesByMatch[matchId] = playerId;
       }
     }
     if (state.mvp.selectedMatchId && row.match_id === state.mvp.selectedMatchId) {
-      state.mvp.votesByPlayerForSelected[playerId] = (state.mvp.votesByPlayerForSelected[playerId] || 0) + 1;
+      next.votesByPlayerForSelected[playerId] = (next.votesByPlayerForSelected[playerId] || 0) + 1;
     }
   });
+  Object.assign(state.mvp, next);
 }
 
 async function resolveMvpPayload(matchId, playerId) {
@@ -2970,6 +2998,13 @@ async function resolveMvpPayload(matchId, playerId) {
 }
 
 async function saveMvpVote(matchId, votedPlayerId) {
+  // Doble comprobación antes de enviar nada (Supabase lo vuelve a comprobar).
+  const blockReason = getMvpVoteBlockReason(votedPlayerId);
+  if (blockReason) {
+    showToast(blockReason, 'error');
+    return false;
+  }
+
   const payload = await resolveMvpPayload(matchId, votedPlayerId);
   if (!payload) return false;
 
@@ -2982,7 +3017,12 @@ async function saveMvpVote(matchId, votedPlayerId) {
 
   if (error) {
     console.error(error);
-    showToast(error.message || 'Error guardando voto MVP', 'error');
+    showToast(
+      isRlsPermissionError(error)
+        ? 'No se puede votar a ese jugador: ni a ti mismo, ni a un entrenador, ni a alguien de baja.'
+        : (error.message || 'Error guardando voto MVP'),
+      'error'
+    );
     return false;
   }
 
@@ -3015,8 +3055,8 @@ function renderMvp() {
 
   $('mvpMatchSelector').innerHTML = matches.map((m) => `<option value="${m.id}">${formatMatchLabel(m)}</option>`).join('');
   $('mvpMatchSelector').value = state.mvp.selectedMatchId;
-  // Votables: activos y no entrenadores (D15). El bloqueo en Supabase llega en el paso 3.
-  const candidates = players.filter((p) => isPlayerActive(p) && !isCoach(p));
+  // Votables: activos, no entrenadores (D15) y nunca uno mismo. Supabase también lo exige.
+  const candidates = players.filter((p) => !getMvpVoteBlockReason(p.id));
   $('mvpPlayerSelector').innerHTML = candidates.map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('');
 
   const votesForSelected = state.mvp.votesByPlayerForSelected || {};
@@ -4283,7 +4323,7 @@ function openPlayerModal(playerId) {
       ${[
         ['Goles', player.stats.goles || 0],
         ['Asist.', player.stats.asistencias || 0],
-        ['MVP', row.mvp || player.stats.mvps || 0],
+        ['MVP', getPlayerMvpCount(player.id)],
         ['TA', player.stats.amarillas || 0],
         ['TR', player.stats.rojas || 0],
         ['Conv.', row.confirmed || 0],
