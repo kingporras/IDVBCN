@@ -1,11 +1,11 @@
-const CACHE_NAME = 'inter-app-cache-v25';
+const CACHE_NAME = 'inter-app-cache-v26';
 // data.json ya no se usa (los datos vienen de Supabase): fuera de la caché (paso 9).
 // fondo.svg solo lo usa el cartel de Instagram; el fondo de la app es fondo-2026.jpg.
 const APP_ASSETS = [
   './',
   'index.html',
-  'style.css?v=25',
-  'script.js?v=25',
+  'style.css?v=26',
+  'script.js?v=26',
   'manifest.json',
   'escudo-2026.png',
   'fondo-2026.jpg',

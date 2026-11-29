@@ -49,6 +49,7 @@ Cambios del prompt maestro (cada uno con su `_rollback.sql`, que solo quita lo q
 - `supabase_20261202_staff_permisos.sql`: `is_staff()`, cierre de convocatoria, autoría de alineación y cierre del MVP.
 - `supabase_20261203_transporte_jornada.sql`: `attendance.comes_by_car` y ventana del MVP hasta el domingo 23:59.
 - `supabase_20261204_entrenadores_coach.sql`: Karlos y Supi pasan a `coach` (después de publicar la v24).
+- `supabase_20261205_ideas_partido.sql`: tabla `match_ideas` (ideas del equipo para cada partido), plazo y permisos.
 
 ## Publicar un cambio
 
