@@ -2525,6 +2525,110 @@ function getIdeaExamples(matchId) {
   return [0, 3, 7].map((offset) => IDEA_EXAMPLES[(start + offset) % IDEA_EXAMPLES.length]);
 }
 
+// «miércoles, 21:14» en hora de Madrid.
+function formatIdeaTime(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString('es-ES', { timeZone: 'Europe/Madrid', weekday: 'long', hour: '2-digit', minute: '2-digit' });
+}
+
+function renderIdeasBoard(match, { readOnly = false } = {}) {
+  if (!match || state.ideas.status === 'missing') {
+    return renderTacticalInsight(getFormationForMatch(match?.id), { compact: true, title: 'Plan de partido' });
+  }
+  const userId = getSessionUser()?.id;
+  const { opensAt, closesAt } = getIdeasWindow(match);
+  const now = Date.now();
+  const open = isIdeasOpen(match, now);
+  const canWrite = !readOnly && open && Boolean(userId);
+  const loaded = state.ideas.matchId === match.id && Array.isArray(state.ideas.rows);
+  const rows = loaded ? state.ideas.rows : [];
+  const staff = isStaff();
+  const mine = rows.find((row) => row.user_id === userId);
+  const round = getMatchRound(match);
+  const visible = rows.filter((row) => !row.hidden_at);
+
+  let form = '';
+  if (canWrite) {
+    const draft = state.ideas.drafts[match.id] ?? mine?.body ?? '';
+    const examples = getIdeaExamples(match.id);
+    form = `
+      <div class="idea-form">
+        <label for="ideaInput">Tu idea</label>
+        <textarea id="ideaInput" rows="3" data-match-id="${match.id}" placeholder="Ej.: ${escapeHtml(examples[0])}">${escapeHtml(draft)}</textarea>
+        ${draft.trim() ? '' : `<p class="idea-examples">Ejemplos: «${escapeHtml(examples[1])}» · «${escapeHtml(examples[2])}»</p>`}
+        <div class="idea-form__actions">
+          <span id="ideaCount" class="idea-count">${ideaLength(draft)}/${IDEA_MAX_LENGTH}</span>
+          <button type="button" class="btn btn-primary" data-action="idea-save" data-match-id="${match.id}">Guardar</button>
+        </div>
+      </div>`;
+  }
+
+  let list;
+  if (!loaded && state.ideas.status !== 'error') list = '<p class="muted idea-empty">Cargando ideas…</p>';
+  else if (state.ideas.status === 'error' && state.ideas.matchId === match.id) list = '<p class="muted idea-empty">No se pudieron cargar las ideas.</p>';
+  else if (!rows.length) list = `<p class="muted idea-empty">${canWrite ? 'Todavía no hay ideas. ¡Sé el primero!' : 'No hay ideas para este partido.'}</p>`;
+  else {
+    list = `<ul class="idea-list">${rows.map((row) => {
+      const author = getIdeaAuthor(row.user_id);
+      const edited = new Date(row.updated_at) - new Date(row.created_at) > 1000;
+      const hidden = Boolean(row.hidden_at);
+      const action = staff && !readOnly
+        ? `<button type="button" class="btn btn-secondary idea-hide-btn" data-action="${hidden ? 'idea-show' : 'idea-hide'}" data-idea-id="${row.id}">${hidden ? 'Volver a mostrar' : 'Quitar'}</button>`
+        : '';
+      return `
+        <li class="idea-item ${hidden ? 'is-hidden' : ''}">
+          <div class="idea-meta">
+            <strong>${escapeHtml(author.label)}</strong>${author.isCoach ? ' · Entrenador' : ''} · ${escapeHtml(formatIdeaTime(row.updated_at))}${edited ? ' · editada' : ''}${hidden ? ' · <em>Quitada por el staff</em>' : ''}
+          </div>
+          <p class="idea-text">${escapeHtml(row.body)}</p>
+          ${action}
+        </li>`;
+    }).join('')}</ul>`;
+  }
+
+  let footer;
+  if (closesAt && now >= closesAt.getTime()) footer = 'Cerrado: empezó el partido';
+  else if (opensAt && now < opensAt.getTime()) footer = `Se abre el ${formatMadridDeadline(opensAt)}`;
+  else footer = `se puede escribir hasta el ${formatMadridDeadline(closesAt)}`;
+  const count = loaded ? `${visible.length} ${visible.length === 1 ? 'idea' : 'ideas'} · ` : '';
+
+  return `
+    <section class="ideas-board">
+      <div class="ideas-board__head">
+        <span class="tactical-card__eyebrow">Plan de partido</span>
+        <strong>${round ? `J${round} · ` : ''}vs ${escapeHtml(match.rival || 'rival')}</strong>
+      </div>
+      ${form}
+      ${list}
+      <p class="idea-footer">${escapeHtml(count + footer)}</p>
+    </section>`;
+}
+
+// Home: tablero del partido activo. Si alguien está escribiendo, no se repinta (salvo force).
+function renderHomeIdeas(match, { force = false } = {}) {
+  const container = $('homeTacticalPlan');
+  if (!container) return;
+  if (!force && document.activeElement?.id === 'ideaInput' && container.contains(document.activeElement)) return;
+  if (!match || !isUuid(match.id)) {
+    container.innerHTML = renderTacticalInsight(getFormationForMatch(match?.id), { compact: true, title: 'Plan de partido' });
+    return;
+  }
+  container.innerHTML = renderIdeasBoard(match);
+  const input = $('ideaInput');
+  input?.addEventListener('input', () => {
+    state.ideas.drafts[match.id] = input.value;
+    const counter = $('ideaCount');
+    if (counter) {
+      counter.textContent = `${ideaLength(input.value)}/${IDEA_MAX_LENGTH}`;
+      counter.classList.toggle('is-over', ideaLength(input.value) > IDEA_MAX_LENGTH);
+    }
+  });
+  if (supabaseClient && (state.ideas.matchId !== match.id || state.ideas.status === 'idle')) {
+    Promise.all([loadMatchIdeas(match.id), ensureStaffProfiles()]).then(() => renderHomeIdeas(match));
+  }
+}
+
 // Partido por defecto de Convocatoria y del editor de alineación.
 function getDefaultConvocatoriaMatch() {
   const active = getActiveMatch();
@@ -2769,9 +2873,8 @@ function renderHome() {
   `).join('') || '<li class="empty-state">Sin votos aún.</li>';
   if ($('lineupHomeSubmessage')) $('lineupHomeSubmessage').textContent = nextMatch ? 'Solo lectura · publicación del cuerpo técnico.' : '';
   renderLineupForMatch('lineupFieldHome', 'lineupHomeMessage', nextMatch?.id || null, { emptyMessage: 'Alineación aún no publicada' });
-  if ($('homeTacticalPlan')) {
-    $('homeTacticalPlan').innerHTML = renderTacticalInsight(getFormationForMatch(nextMatch?.id), { compact: true, title: 'Plan de partido' });
-  }
+  // Plan de partido: tablero de ideas del partido activo (vuelve a los consejos si no hay tabla).
+  renderHomeIdeas(nextMatch);
 }
 
 function renderConvocatoria() {
@@ -4078,14 +4181,21 @@ function formatCountdown(match) {
   return days > 0 ? `Faltan ${days} d ${hours} h` : `Faltan ${hours} h ${minutes} min`;
 }
 
+// Perfiles (nombres de cuentas): Staff y el tablero de ideas. Se puede esperar desde
+// varios sitios a la vez: todos esperan a la misma carga.
 async function ensureStaffProfiles() {
-  if (state.staff.profiles || state.staff.profilesLoading || !supabaseClient) return;
+  if (state.staff.profiles || !supabaseClient) return;
+  if (state.staff.profilesPromise) return state.staff.profilesPromise;
   state.staff.profilesLoading = true;
-  const { data, error } = await supabaseClient.from('profiles').select('id, display_name, role, player_id');
-  state.staff.profilesLoading = false;
-  if (error) console.warn('[staff] perfiles no disponibles', error);
-  state.staff.profiles = error ? [] : (data || []);
-  if (isAdminViewHash()) renderAdmin();
+  state.staff.profilesPromise = (async () => {
+    const { data, error } = await supabaseClient.from('profiles').select('id, display_name, role, player_id');
+    state.staff.profilesLoading = false;
+    state.staff.profilesPromise = null;
+    if (error) console.warn('[staff] perfiles no disponibles', error);
+    state.staff.profiles = error ? [] : (data || []);
+    if (isAdminViewHash()) renderAdmin();
+  })();
+  return state.staff.profilesPromise;
 }
 
 async function ensureStaffReport(matchId) {
@@ -5076,7 +5186,17 @@ function renderMatchModalContent(match) {
   }
 
   if (tab === 'plan') {
-    $('modalSummary').innerHTML = renderTacticalInsight(formation, { title: 'Plan táctico del partido' });
+    // Consejos de la formación y, debajo, las ideas del equipo para ese partido (solo lectura).
+    const renderPlan = () => {
+      $('modalSummary').innerHTML = renderTacticalInsight(formation, { title: 'Plan táctico del partido' })
+        + renderIdeasBoard(match, { readOnly: true });
+    };
+    renderPlan();
+    if (supabaseClient && isUuid(match.id) && state.ideas.matchId !== match.id) {
+      Promise.all([loadMatchIdeas(match.id), ensureStaffProfiles()]).then(() => {
+        if ($('matchModal')?.open && state.matchModal.matchId === match.id && state.matchModal.tab === 'plan') renderPlan();
+      });
+    }
     return;
   }
 
@@ -5344,6 +5464,24 @@ function bindEvents() {
     if (btn.dataset.action === 'calendar-filter') {
       state.calendarFilter = btn.dataset.filter || 'all';
       renderCalendario();
+      return;
+    }
+
+    // --- Ideas para el partido ---
+    if (btn.dataset.action === 'idea-save') {
+      const matchId = btn.dataset.matchId;
+      const match = getMatches().find((item) => item.id === matchId);
+      btn.disabled = true;
+      await saveMyIdea(matchId, $('ideaInput')?.value ?? '');
+      btn.disabled = false;
+      renderHomeIdeas(match, { force: true });
+      return;
+    }
+
+    if (btn.dataset.action === 'idea-hide' || btn.dataset.action === 'idea-show') {
+      btn.disabled = true;
+      await setIdeaHidden(btn.dataset.ideaId, btn.dataset.action === 'idea-hide');
+      renderHomeIdeas(getActiveMatch(), { force: true });
       return;
     }
 

@@ -3503,3 +3503,133 @@ html.theme-c .home-att-note {
 html.theme-c .calendar-match__button {
   border-radius: 22px;
 }
+
+/* =====================================================================
+   Ideas para el partido (tarjeta «Plan de partido» de Home y ficha del partido)
+   ===================================================================== */
+.ideas-board {
+  display: grid;
+  gap: 12px;
+}
+
+.ideas-board__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.ideas-board__head strong {
+  font-size: .95rem;
+  text-align: right;
+}
+
+.idea-form {
+  display: grid;
+  gap: 6px;
+}
+
+.idea-form label {
+  font-size: .85rem;
+  font-weight: 800;
+}
+
+#ideaInput {
+  width: 100%;
+  min-height: 84px;
+  padding: 10px 12px;
+  resize: vertical;
+  border-radius: 14px;
+  font: inherit;
+  line-height: 1.4;
+}
+
+.idea-examples,
+.idea-count,
+.idea-footer,
+.idea-meta {
+  margin: 0;
+  font-size: 12px;
+}
+
+.idea-form__actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.idea-form__actions .btn,
+.idea-hide-btn {
+  width: auto;
+  min-height: 44px;
+  padding: 0 20px;
+}
+
+.idea-count.is-over {
+  color: #FF9A9F;
+  font-weight: 800;
+}
+
+.idea-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.idea-item {
+  padding: 10px 0;
+  border-top: 1px solid var(--c-line, #e8f0fa);
+}
+
+.idea-item:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.idea-text {
+  margin: 4px 0 0;
+  font-size: 15px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.idea-item.is-hidden {
+  opacity: .55;
+}
+
+.idea-hide-btn {
+  margin-top: 8px;
+  padding: 0 14px;
+}
+
+.idea-empty {
+  margin: 0;
+}
+
+html.theme-c #ideaInput {
+  border: 1px solid rgba(217, 180, 74, .45);
+  background: rgba(8, 8, 8, .86);
+  color: var(--c-text);
+}
+
+html.theme-c .ideas-board__head strong,
+html.theme-c .idea-text {
+  color: var(--c-text);
+}
+
+html.theme-c .idea-meta strong {
+  color: var(--c-gold-hi);
+}
+
+html.theme-c .idea-meta,
+html.theme-c .idea-examples,
+html.theme-c .idea-count,
+html.theme-c .idea-footer {
+  color: var(--c-text-2);
+}
+
+html.theme-c .idea-count.is-over {
+  color: #FF9A9F;
+}
