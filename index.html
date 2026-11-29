@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>EL INTER DE VERDUN</title>
-  <link rel="stylesheet" href="style.css?v=22" />
+  <link rel="stylesheet" href="style.css?v=23" />
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="escudo.png" />
 </head>
@@ -37,7 +37,7 @@
     <main>
       <section class="view" data-view="home">
         <article class="card card--accent home-hero" style="--accent-color: #6cb6ff">
-          <h2 class="section-title">Próximo partido</h2>
+          <h2 id="homeMatchTitle" class="section-title">Próximo partido</h2>
           <div id="homeMatchCard" class="home-matchday"></div>
           <p id="nextMatchText" class="home-hero-main"></p>
           <p id="nextMatchMeta" class="home-hero-meta"></p>
@@ -99,6 +99,7 @@
             <span id="countConfirmados" class="chip"></span>
             <span id="countPendientes" class="chip"></span>
             <span id="countBajas" class="chip"></span>
+            <span id="countCoche" class="chip chip--car"></span>
           </div>
           <p id="convocatoriaDeadline" class="convocatoria-deadline"></p>
           <pre id="convocatoriaDebug" class="hidden" style="white-space:pre-wrap;font-size:.8rem;background:#0b2035;color:#d6ecff;padding:.5rem;border-radius:.5rem"></pre>
@@ -209,7 +210,7 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="script.js?v=22"></script>
+  <script src="script.js?v=23"></script>
   <script>
     if ('serviceWorker' in navigator) {
       let swRefreshTriggered = false;

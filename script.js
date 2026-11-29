@@ -60,14 +60,21 @@ const state = {
     loadedMatchId: null
   },
   selectedMatchId: null,
+  // Paso 8: mientras sea true, Convocatoria sigue sola al partido activo (D5).
+  // Pasa a false cuando alguien elige otro partido a mano.
+  selectedMatchAuto: true,
   convocatoria: {
     matchId: null,
     attendanceByUserId: {},
+    carByUserId: {},
+    // false si Supabase aún no tiene attendance.comes_by_car (la app sigue sin la pregunta).
+    carColumn: true,
     profileIdByPlayerId: {},
     lastSaveResult: '-'
   },
   mvp: {
     selectedMatchId: null,
+    selectedMatchAuto: true,
     votesByPlayerForSelected: {},
     votesByMatch: {},
     globalTotals: {},
@@ -101,6 +108,7 @@ const state = {
   lineupsByMatch: {},
   lineupEditor: {
     selectedMatchId: null,
+    selectedMatchAuto: true,
     formation: '1-2-3-1',
     selectedSlot: 'GK',
     assignments: {},
@@ -436,6 +444,36 @@ function getConvocatoriaStatusForPlayer(playerId) {
   return normalizeAttendanceStatus(state.convocatoria.attendanceByUserId[userId]);
 }
 
+// «¿Vienes en coche?» (paso 7): true / false, o null si no ha respondido o no va.
+function getConvocatoriaCarForPlayer(playerId) {
+  if (getConvocatoriaStatusForPlayer(playerId) !== 'yes') return null;
+  const userId = state.convocatoria.profileIdByPlayerId[playerId];
+  const value = state.convocatoria.carByUserId[userId];
+  return typeof value === 'boolean' ? value : null;
+}
+
+// Cuántos van en coche: todos los que dicen «Voy», entrenadores incluidos.
+function countConvocatoriaCars(players) {
+  return players.filter((p) => getConvocatoriaCarForPlayer(p.id) === true).length;
+}
+
+// Error de Supabase por columna que no existe (p. ej. si se deshace el SQL del paso 7).
+function isMissingColumnError(error) {
+  const text = `${error?.code || ''} ${error?.message || ''}`;
+  return error?.code === '42703' || error?.code === 'PGRST204' || /comes_by_car/.test(text);
+}
+
+// Lee la convocatoria de un partido con la columna del coche y, si no existe, sin ella.
+async function fetchAttendanceRows(matchId) {
+  if (state.convocatoria.carColumn) {
+    const res = await supabaseClient.from('attendance').select('user_id,status,comes_by_car').eq('match_id', matchId);
+    if (!res.error || !isMissingColumnError(res.error)) return res;
+    console.warn('[attendance] sin columna comes_by_car: la pregunta del coche no se muestra', res.error);
+    state.convocatoria.carColumn = false;
+  }
+  return supabaseClient.from('attendance').select('user_id,status').eq('match_id', matchId);
+}
+
 // Miembros de la convocatoria cargada: activos y con cuenta vinculada.
 function getConvocatoriaMembers(players = getActivePlayers()) {
   return players.filter((p) => isPlayerActive(p) && Boolean(state.convocatoria.profileIdByPlayerId[p.id]));
@@ -453,6 +491,7 @@ function countConvocatoriaStatuses(players) {
 async function loadConvocatoriaData(matchId) {
   state.convocatoria.matchId = matchId;
   state.convocatoria.attendanceByUserId = {};
+  state.convocatoria.carByUserId = {};
   state.convocatoria.profileIdByPlayerId = {};
 
   if (!supabaseClient || !matchId) return;
@@ -483,10 +522,7 @@ async function loadConvocatoriaData(matchId) {
     });
   }
 
-  const { data: attendanceRows, error: attendanceError } = await supabaseClient
-    .from('attendance')
-    .select('user_id,status')
-    .eq('match_id', matchId);
+  const { data: attendanceRows, error: attendanceError } = await fetchAttendanceRows(matchId);
 
   if (attendanceError) {
     console.error('[attendance] load error', attendanceError);
@@ -495,6 +531,7 @@ async function loadConvocatoriaData(matchId) {
     (attendanceRows || []).forEach((row) => {
       if (row.user_id) {
         state.convocatoria.attendanceByUserId[row.user_id] = row.status;
+        if (typeof row.comes_by_car === 'boolean') state.convocatoria.carByUserId[row.user_id] = row.comes_by_car;
       }
     });
   }
@@ -535,10 +572,20 @@ async function saveAttendance(matchId, userId, status) {
   }
 
   const normalizedStatus = normalizeAttendanceStatus(status);
-  const { data, error } = await supabaseClient
+  const payload = { match_id: matchId, user_id: userId, status: normalizedStatus };
+  // Si deja de ser «Voy», la respuesta del coche se borra (Supabase también lo hace).
+  // Con «Voy» no se envía: así repetir «Voy» no borra lo que ya respondió.
+  if (normalizedStatus !== 'yes' && state.convocatoria.carColumn) payload.comes_by_car = null;
+  const upsertAttendance = (body) => supabaseClient
     .from('attendance')
-    .upsert({ match_id: matchId, user_id: userId, status: normalizedStatus }, { onConflict: 'match_id,user_id' })
+    .upsert(body, { onConflict: 'match_id,user_id' })
     .select();
+  let { data, error } = await upsertAttendance(payload);
+  if (error && 'comes_by_car' in payload && isMissingColumnError(error)) {
+    state.convocatoria.carColumn = false;
+    delete payload.comes_by_car;
+    ({ data, error } = await upsertAttendance(payload));
+  }
 
   if (error) {
     console.error('[attendance] error', error);
@@ -552,6 +599,44 @@ async function saveAttendance(matchId, userId, status) {
   console.log('[attendance] ok', data);
   state.convocatoria.lastSaveResult = JSON.stringify({ ok: true, rows: Array.isArray(data) ? data.length : 0 });
   showToast('Asistencia guardada', 'success');
+  return true;
+}
+
+// Respuesta a «¿Vienes en coche?» de una fila que ya está en «Voy» (paso 7).
+async function saveAttendanceCar(matchId, userId, comesByCar) {
+  if (!supabaseClient || !isUuid(matchId) || !isUuid(userId)) {
+    showToast('No se pudo guardar la respuesta del coche', 'error');
+    return false;
+  }
+  if (!state.convocatoria.carColumn) {
+    showToast('La pregunta del coche aún no está disponible', 'error');
+    return false;
+  }
+  const match = getMatches().find((m) => m.id === matchId);
+  if (!isAttendanceOpen(match) && !isStaff()) {
+    showToast('La convocatoria está cerrada: ya no se puede cambiar la respuesta.', 'error');
+    return false;
+  }
+  const { data, error } = await supabaseClient
+    .from('attendance')
+    .update({ comes_by_car: Boolean(comesByCar) })
+    .eq('match_id', matchId)
+    .eq('user_id', userId)
+    .eq('status', 'yes')
+    .select('user_id,comes_by_car');
+  if (error || !data?.length) {
+    console.error('[attendance] coche', error || 'sin filas');
+    if (error && isMissingColumnError(error)) state.convocatoria.carColumn = false;
+    showToast(error && isRlsPermissionError(error)
+      ? 'La convocatoria está cerrada: ya no se puede cambiar la respuesta.'
+      : 'No se pudo guardar la respuesta del coche', 'error');
+    return false;
+  }
+  state.convocatoria.carByUserId[userId] = Boolean(comesByCar);
+  const isOwn = userId === state.session?.user?.id;
+  showToast(comesByCar
+    ? (isOwn ? 'Vienes en coche' : 'Anotado: viene en coche')
+    : 'Anotado: sin coche', 'success');
   return true;
 }
 
@@ -1363,6 +1448,7 @@ function renderHomeAttendanceSummary(nextMatch) {
     <span>${counts.maybe} dudas</span>
     <span>${counts.no} no voy</span>
     <span>${counts.pending} pendientes</span>
+    ${counts.cars == null ? '' : `<span>${counts.cars} en coche</span>`}
   `;
 }
 
@@ -1373,7 +1459,7 @@ async function maybeLoadHomeAttendanceSummary(matchId) {
   state.homeAttendanceSummary = { matchId, status: 'loading', counts: null };
   try {
     const [attendanceRes, profilesRes] = await Promise.all([
-      supabaseClient.from('attendance').select('user_id,status').eq('match_id', matchId),
+      fetchAttendanceRows(matchId),
       supabaseClient.from('profiles').select('id,player_id')
     ]);
     if (attendanceRes.error) throw attendanceRes.error;
@@ -1397,11 +1483,26 @@ async function maybeLoadHomeAttendanceSummary(matchId) {
     });
 
     const playersWithAccount = new Set(Object.values(playerIdByUserId));
-    const counts = { yes: 0, maybe: 0, no: 0, pending: 0 };
+    const counts = { yes: 0, maybe: 0, no: 0, pending: 0, cars: null };
     playersWithAccount.forEach((playerId) => {
       const status = statusByPlayerId[playerId] || 'pending';
       counts[status] += 1;
     });
+
+    // En coche (paso 7): cualquier activo que va y viene en coche, entrenadores incluidos.
+    if (state.convocatoria.carColumn) {
+      const activeIds = new Set(getActivePlayers().map((p) => p.id));
+      const activePlayerByUserId = {};
+      (profilesRes.data || []).forEach((profile) => {
+        if (profile?.id && activeIds.has(String(profile.player_id || ''))) activePlayerByUserId[String(profile.id)] = String(profile.player_id);
+      });
+      const carPlayers = new Set();
+      (attendanceRes.data || []).forEach((row) => {
+        const playerId = activePlayerByUserId[String(row?.user_id || '')];
+        if (playerId && normalizeAttendanceStatus(row?.status) === 'yes' && row?.comes_by_car === true) carPlayers.add(playerId);
+      });
+      counts.cars = carPlayers.size;
+    }
     state.homeAttendanceSummary = { matchId, status: 'ready', counts };
   } catch (error) {
     console.warn('[home-attendance] unavailable', error);
@@ -1567,6 +1668,19 @@ function statusClass(status) {
   if (status === 'no') return 'is-out';
   if (status === 'maybe') return 'is-maybe';
   return 'is-pending';
+}
+
+// Pregunta «¿Vienes en coche?» con Sí / No (paso 7). value: true, false o null (sin responder).
+function renderCarQuestion({ action, matchId, userId, value }) {
+  const option = (label, optionValue) => {
+    const selected = value === optionValue;
+    return `<button type="button" class="${selected ? 'is-selected' : ''}" data-action="${action}" data-match-id="${matchId}" data-user-id="${userId}" data-value="${optionValue ? 'yes' : 'no'}" aria-pressed="${selected}">${label}</button>`;
+  };
+  return `
+    <div class="car-question ${value === null ? 'is-unanswered' : ''}" role="group" aria-label="¿Vienes en coche?">
+      <span class="car-question__label">¿Vienes en coche?</span>
+      <div class="car-question__options">${option('Sí', true)}${option('No', false)}</div>
+    </div>`;
 }
 
 function normalizeName(value) {
@@ -2253,8 +2367,64 @@ function isAttendanceOpen(match) {
   return !deadline || Date.now() < deadline.getTime();
 }
 
+// ===== Paso 8 · Jornada automática (D5) =====
+// Sin tareas programadas: todo se calcula por fecha, en hora de Madrid.
+
+// ¿Ha llegado ya la hora del partido? Sin fecha válida cuenta como empezado (igual que Supabase).
+function hasMatchStarted(match, now = Date.now()) {
+  const kickoff = new Date(match?.date).getTime();
+  return Number.isNaN(kickoff) || now >= kickoff;
+}
+
+// Cambio de jornada: a las 09:00 del día siguiente al partido (el sábado para los del viernes).
+function getMatchSwitchTime(match) {
+  const p = getMadridParts(new Date(match.date));
+  const nextDay = new Date(Date.UTC(p.y, p.m - 1, p.d + 1));
+  return madridLocalToDate(nextDay.getUTCFullYear(), nextDay.getUTCMonth() + 1, nextDay.getUTCDate(), 9, 0, 0);
+}
+
+// Partido activo para Inicio, Convocatoria y Alineación: el que ya ha empezado hasta su
+// cambio de jornada; después, el siguiente. Sin próximo partido, nada (como antes).
+function getActiveMatch(now = Date.now()) {
+  const last = getLastPlayedMatch(now);
+  if (last && now < getMatchSwitchTime(last).getTime()) return last;
+  return getNextMatch(now) || getUpcomingMatch() || null;
+}
+
+// Partido por defecto de Convocatoria y del editor de alineación.
+function getDefaultConvocatoriaMatch() {
+  const active = getActiveMatch();
+  if (active && isUuid(active.id)) return active;
+  return getLastPlayedMatch() || getMatches().find((m) => isUuid(m.id)) || active || getMatches()[0] || null;
+}
+
+// Cierre de la votación MVP: el del staff o el domingo siguiente al partido a las 23:59:59.
+// Es el mismo cálculo que public.mvp_voting_deadline() en Supabase.
+function getMvpDeadline(match) {
+  if (!match) return null;
+  if (match.mvpClosesAt) return new Date(match.mvpClosesAt);
+  if (Number.isNaN(new Date(match.date).getTime())) return null;
+  return getMatchdayEnd(match);
+}
+
+// Abierta desde la hora del partido hasta su cierre (mismo criterio que public.mvp_voting_open()).
 function isMvpVotingOpen(match) {
-  return !match?.mvpClosesAt || Date.now() < new Date(match.mvpClosesAt).getTime();
+  if (!match) return true;
+  const deadline = getMvpDeadline(match);
+  return hasMatchStarted(match) && (!deadline || Date.now() < deadline.getTime());
+}
+
+// MVP por defecto: el último partido que ha empezado (su votación sigue abierta hasta el domingo).
+function getMvpDefaultMatch() {
+  return getLastPlayedMatch() || getNextMatch() || getMatches().find((m) => isUuid(m.id)) || null;
+}
+
+function getMvpStatusText(match) {
+  if (!match) return '';
+  const deadline = getMvpDeadline(match);
+  if (!hasMatchStarted(match)) return `La votación se abre a la hora del partido (${formatMadridDeadline(new Date(match.date))}).`;
+  if (isMvpVotingOpen(match)) return deadline ? `Votación abierta hasta el ${formatMadridDeadline(deadline)}.` : 'Votación abierta.';
+  return 'La votación de este partido está cerrada.';
 }
 
 function formatMadridDeadline(date) {
@@ -2410,7 +2580,11 @@ function renderHome() {
   }
 
   const me = getCurrentPlayer() || players[0];
-  const nextMatch = getUpcomingMatch();
+  // Paso 8 (D5): el partido del viernes sigue en Inicio hasta el sábado a las 09:00.
+  const nextMatch = getActiveMatch();
+  if ($('homeMatchTitle')) {
+    $('homeMatchTitle').textContent = nextMatch && hasMatchStarted(nextMatch) ? 'Partido de la jornada' : 'Próximo partido';
+  }
   const votes = getVotesTotals();
   const ranking = players
     .map((p) => ({ ...p, totalMvp: (votes[p.id] || 0) }))
@@ -2462,8 +2636,13 @@ function renderHome() {
 function renderConvocatoria() {
   const matches = getMatches();
   const uuidMatches = matches.filter((m) => isUuid(m.id));
-  const upcoming = uuidMatches.find((m) => new Date(m.date) > new Date()) || uuidMatches[0];
-  if (!state.selectedMatchId || !isUuid(state.selectedMatchId)) state.selectedMatchId = upcoming?.id || uuidMatches[0]?.id || null;
+  // Paso 8: sin elección manual, sigue al partido activo (cambia solo el sábado a las 09:00).
+  const autoMatch = getDefaultConvocatoriaMatch();
+  const autoMatchId = isUuid(autoMatch?.id) ? autoMatch.id : (uuidMatches[0]?.id || null);
+  if (!state.selectedMatchId || !isUuid(state.selectedMatchId) || (state.selectedMatchAuto !== false && autoMatchId && state.selectedMatchId !== autoMatchId)) {
+    state.selectedMatchId = autoMatchId;
+    state.selectedMatchAuto = true;
+  }
 
   if (!uuidMatches.length) {
     $('matchSelector').innerHTML = '';
@@ -2471,6 +2650,7 @@ function renderConvocatoria() {
     $('countConfirmados').textContent = 'Voy: 0';
     $('countPendientes').textContent = 'Duda: 0 · Pend: 0';
     $('countBajas').textContent = 'No voy: 0';
+    if ($('countCoche')) $('countCoche').textContent = 'En coche: 0';
     return;
   }
 
@@ -2488,6 +2668,7 @@ function renderConvocatoria() {
     $('countConfirmados').textContent = 'Voy: 0';
     $('countPendientes').textContent = 'Duda: 0 · Pend: 0';
     $('countBajas').textContent = 'No voy: 0';
+    if ($('countCoche')) $('countCoche').textContent = 'En coche: 0';
 
     const debug = $('convocatoriaDebug');
     if (debug && isDebugUIEnabled()) {
@@ -2538,6 +2719,14 @@ function renderConvocatoria() {
     const closedNote = isOwnAccount && !showActions
       ? '<p class="attendance-closed-note">Convocatoria cerrada: ya no puedes cambiar tu respuesta.</p>'
       : '';
+    // Paso 7: con «Voy», la fila propia pregunta si viene en coche.
+    const car = getConvocatoriaCarForPlayer(p.id);
+    const carQuestion = showActions && st === 'yes' && state.convocatoria.carColumn
+      ? renderCarQuestion({ action: 'att-car', matchId: state.selectedMatchId, userId, value: car })
+      : '';
+    const carNote = isOwnAccount && !showActions && car !== null
+      ? `<p class="attendance-car-note">${car ? 'Vienes en coche.' : 'Sin coche.'}</p>`
+      : '';
 
     return `<li class="attendance-row ${statusClass(st)} ${isOwnPlayer ? 'is-me' : ''}">
       <div class="attendance-row__main">
@@ -2546,11 +2735,13 @@ function renderConvocatoria() {
         <span class="badge attendance-status ${statusClass(st)}">${statusLabel(st)}</span>
       </div>
       ${closedNote}
+      ${carNote}
       ${showActions ? `<div class="att-actions">
         <button type="button" data-action="att" data-player-id="${p.id}" data-user-id="${userId}" data-status="yes">Voy</button>
         <button type="button" data-action="att" data-player-id="${p.id}" data-user-id="${userId}" data-status="maybe">Duda</button>
         <button type="button" data-action="att" data-player-id="${p.id}" data-user-id="${userId}" data-status="no">No voy</button>
       </div>` : ''}
+      ${carQuestion}
     </li>`;
   };
 
@@ -2573,6 +2764,11 @@ function renderConvocatoria() {
   $('countConfirmados').textContent = `Voy: ${counts.yes}`;
   $('countPendientes').textContent = `Duda: ${counts.maybe} · Pend: ${counts.pending}`;
   $('countBajas').textContent = `No voy: ${counts.no}`;
+  // En coche: todos los que van, entrenadores incluidos (para organizar el viaje).
+  if ($('countCoche')) {
+    $('countCoche').classList.toggle('hidden', !state.convocatoria.carColumn);
+    $('countCoche').textContent = `En coche: ${countConvocatoriaCars(members)}`;
+  }
 
   const debug = $('convocatoriaDebug');
   if (debug) {
@@ -2858,8 +3054,11 @@ async function resolveMvpPayload(matchId, playerId) {
 }
 
 async function saveMvpVote(matchId, votedPlayerId) {
-  if (!isMvpVotingOpen(getMatches().find((m) => m.id === matchId))) {
-    showToast('La votación MVP de este partido está cerrada.', 'error');
+  const voteMatch = getMatches().find((m) => m.id === matchId);
+  if (!isMvpVotingOpen(voteMatch)) {
+    showToast(voteMatch && !hasMatchStarted(voteMatch)
+      ? 'La votación MVP se abre a la hora del partido.'
+      : 'La votación MVP de este partido está cerrada.', 'error');
     return false;
   }
   // Doble comprobación antes de enviar nada (Supabase lo vuelve a comprobar).
@@ -2897,7 +3096,6 @@ async function saveMvpVote(matchId, votedPlayerId) {
 function renderMvp() {
   const matches = getMatches().filter((m) => isUuid(m.id));
   const players = getPlayers().filter((p) => isUuid(p.id));
-  const upcoming = matches.find((m) => new Date(m.date) > new Date()) || matches[0];
 
   if (!matches.length || !players.length) {
     $('mvpMatchSelector').innerHTML = '';
@@ -2906,8 +3104,13 @@ function renderMvp() {
     return;
   }
 
-  if (!state.mvp.selectedMatchId || !isUuid(state.mvp.selectedMatchId)) {
-    state.mvp.selectedMatchId = upcoming?.id || matches[0].id;
+  // Paso 8 (D5): por defecto, el último partido jugado (su votación sigue abierta hasta el
+  // domingo a las 23:59); si alguien elige otro a mano, se respeta.
+  const autoMvpMatch = getMvpDefaultMatch();
+  if (!state.mvp.selectedMatchId || !isUuid(state.mvp.selectedMatchId)
+    || (state.mvp.selectedMatchAuto !== false && autoMvpMatch && state.mvp.selectedMatchId !== autoMvpMatch.id)) {
+    state.mvp.selectedMatchId = autoMvpMatch?.id || matches[0].id;
+    state.mvp.selectedMatchAuto = true;
   }
 
   if (!matches.length || !players.length) {
@@ -2923,7 +3126,8 @@ function renderMvp() {
   const candidates = players.filter((p) => !getMvpVoteBlockReason(p.id));
   $('mvpPlayerSelector').innerHTML = candidates.map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('');
 
-  const votesForSelected = state.mvp.votesByPlayerForSelected || {};
+  // Votos del partido elegido, desde los ya cargados (vale aunque el partido cambie solo).
+  const votesForSelected = state.mvp.votesByMatch?.[state.mvp.selectedMatchId] || {};
   // El ranking conserva el histórico: los de baja y entrenadores solo salen si tienen votos.
   const ranking = players
     .map((p) => ({ ...p, total: (state.mvp.globalTotals[p.id] || 0), selectedVotes: votesForSelected[p.id] || 0 }))
@@ -2942,15 +3146,18 @@ function renderMvp() {
       <small>${lastMatch ? escapeHtml(formatMatchShort(lastMatch)) : 'Cuando haya acta aparecerá aquí.'}</small>
     </section>
   `;
-  // Votación cerrada por el staff (paso 5b): botón desactivado y aviso.
-  const mvpOpen = isMvpVotingOpen(matches.find((m) => m.id === state.mvp.selectedMatchId));
+  // Ventana de votación (pasos 5b y 8): desde la hora del partido hasta el domingo a las
+  // 23:59 o hasta el cierre del staff. Fuera de ella, botón desactivado y aviso.
+  const selectedMvpMatch = matches.find((m) => m.id === state.mvp.selectedMatchId);
+  const mvpOpen = isMvpVotingOpen(selectedMvpMatch);
+  const mvpStarted = !selectedMvpMatch || hasMatchStarted(selectedMvpMatch);
   if ($('voteBtn')) {
     $('voteBtn').disabled = !mvpOpen;
-    $('voteBtn').textContent = mvpOpen ? 'Votar MVP' : 'Votación cerrada';
+    $('voteBtn').textContent = mvpOpen ? 'Votar MVP' : (mvpStarted ? 'Votación cerrada' : 'Aún no se vota');
   }
   if ($('voteMessage')) {
     const votedText = selectedVotePlayer ? `Ya has votado a ${selectedVotePlayer.name} en este partido.` : '';
-    $('voteMessage').textContent = mvpOpen ? votedText : `La votación de este partido está cerrada. ${votedText}`.trim();
+    $('voteMessage').textContent = `${getMvpStatusText(selectedMvpMatch)} ${votedText}`.trim();
   }
   const podium = ranking.slice(0, 3).map((p, index) => `
     <article class="mvp-podium__card is-${index + 1}">
@@ -3613,7 +3820,11 @@ function renderLineupSectionHtml(options = {}) {
 }
 
 function bindLineupSection() {
-  $('lineupMatchSelector')?.addEventListener('change', (e) => { hydrateLineupEditor(e.target.value, { force: true }); renderLineupEditor(); });
+  $('lineupMatchSelector')?.addEventListener('change', (e) => {
+    state.lineupEditor.selectedMatchAuto = false;
+    hydrateLineupEditor(e.target.value, { force: true });
+    renderLineupEditor();
+  });
   $('lineupSlotSelector')?.addEventListener('change', (e) => { state.lineupEditor.selectedSlot = e.target.value; renderLineupEditor(); });
   $('lineupPlayerSelectorForSlot')?.addEventListener('change', (e) => { assignLineupPlayer(state.lineupEditor.selectedSlot, e.target.value); renderLineupEditor(); });
   $('saveLineupBtn')?.addEventListener('click', async () => {
@@ -3796,7 +4007,8 @@ async function ensureStaffMvpVoters(matchId) {
 
 function renderStaffChecklist(match) {
   const lineupDone = Boolean(match.lineupPublishedAt) || Object.keys(getLineupAssignments(match.id)).length > 0;
-  const mvpClosed = Boolean(match.mvpClosesAt) && !isMvpVotingOpen(match);
+  // Paso 8: se marca solo al pasar el cierre (domingo 23:59) o si el staff la cierra antes.
+  const mvpClosed = hasMatchStarted(match) && !isMvpVotingOpen(match);
   const items = [
     { label: 'Convocatoria cerrada', done: !isAttendanceOpen(match), tab: 'jornada' },
     { label: 'Alineación publicada', done: lineupDone, tab: 'jornada' },
@@ -3847,6 +4059,7 @@ function renderStaff(container) {
     $('staffJornadaMatch')?.addEventListener('change', (e) => {
       state.staff.jornadaMatchId = e.target.value;
       state.staff.expandedPlayerId = null;
+      state.lineupEditor.selectedMatchAuto = false;
       hydrateLineupEditor(e.target.value, { force: true });
       renderAdmin();
     });
@@ -3864,16 +4077,19 @@ function renderStaff(container) {
 
 function getStaffJornadaMatch() {
   const chosen = getMatches().find((m) => m.id === state.staff.jornadaMatchId);
-  return chosen || getNextMatch() || getLastPlayedMatch();
+  // Paso 8 (D5): por defecto, el partido activo (cambia el sábado a las 09:00).
+  return chosen || getDefaultConvocatoriaMatch();
 }
 
 function renderStaffJornada() {
   const match = getStaffJornadaMatch();
   if (!match) return '<p class="empty-state">No hay partidos cargados.</p>';
 
-  // Convocatoria y editor de alineación siempre del partido de la jornada.
+  // Convocatoria y editor de alineación siempre del partido de la jornada. Si el staff
+  // elige otro partido, Convocatoria lo sigue (no vuelve sola al activo).
   if (state.convocatoria.matchId !== match.id) {
     state.selectedMatchId = match.id;
+    state.selectedMatchAuto = match.id === getDefaultConvocatoriaMatch()?.id;
     loadConvocatoriaData(match.id).then(() => { if (isAdminViewHash()) renderAdmin(); });
   }
   if (state.lineupEditor.selectedMatchId !== match.id && !state.lineupEditor.isDirty) {
@@ -3904,22 +4120,27 @@ function renderStaffConvocatoria(match) {
   const members = getConvocatoriaMembers(getActivePlayers().sort((a, b) => (a.dorsal || 999) - (b.dorsal || 999)));
   const counts = countConvocatoriaStatuses(members.filter((p) => !isCoach(p)));
   const pending = members.filter((p) => getConvocatoriaStatusForPlayer(p.id) === 'pending');
+  const carColumn = state.convocatoria.carColumn;
+  const withCar = members.filter((p) => getConvocatoriaCarForPlayer(p.id) === true);
 
   const row = (p) => {
     const st = getConvocatoriaStatusForPlayer(p.id);
     const userId = state.convocatoria.profileIdByPlayerId[p.id];
     const expanded = state.staff.expandedPlayerId === p.id;
+    const car = getConvocatoriaCarForPlayer(p.id);
     return `
       <li class="staff-att-row ${expanded ? 'is-open' : ''}">
         <button type="button" class="staff-att-row__main" data-action="staff-att-row" data-player-id="${p.id}" aria-expanded="${expanded}">
           <span class="attendance-row__dorsal">${p.dorsal ? `#${p.dorsal}` : '-'}</span>
           <strong>${escapeHtml(p.name)}</strong>
+          ${car === true ? '<span class="staff-car-tag">En coche</span>' : ''}
           <span class="badge attendance-status ${statusClass(st)}">${statusLabel(st)}</span>
         </button>
         ${expanded ? `
           <div class="att-actions">
             ${['yes', 'maybe', 'no'].map((status) => `<button type="button" data-action="staff-att" data-match-id="${match.id}" data-user-id="${userId}" data-status="${status}">${statusLabel(status)}</button>`).join('')}
-          </div>` : ''}
+          </div>
+          ${carColumn && st === 'yes' ? renderCarQuestion({ action: 'staff-att-car', matchId: match.id, userId, value: car }) : ''}` : ''}
       </li>`;
   };
 
@@ -3951,6 +4172,9 @@ function renderStaffConvocatoria(match) {
       <p class="staff-missing">${pending.length
         ? `<strong>Faltan por responder (${pending.length}):</strong> ${pending.map((p) => escapeHtml(p.name)).join(', ')}`
         : 'Han respondido todos.'}</p>
+      ${carColumn ? `<p class="staff-cars">${withCar.length
+        ? `<strong>En coche (${withCar.length}):</strong> ${withCar.map((p) => escapeHtml(p.name)).join(', ')}`
+        : 'Nadie ha dicho todavía que viene en coche.'}</p>` : ''}
       <p class="muted">Pulsa un jugador para cambiar su respuesta.</p>
       ${groups}
       <div class="admin-inline-actions">${closeButtons}${defaultButton}</div>
@@ -3972,6 +4196,17 @@ function renderStaffMvp() {
   if (voters === undefined) ensureStaffMvpVoters(match.id);
   const leaders = getMatchMvpLeaders(match.id);
   const open = isMvpVotingOpen(match);
+  const started = hasMatchStarted(match);
+  const deadline = getMvpDeadline(match);
+  const statusText = !started
+    ? 'La votación se abre a la hora del partido'
+    : (open
+      ? `Votación abierta hasta el ${deadline ? escapeHtml(formatMadridShort(deadline)) : '-'}`
+      : `Votación cerrada${deadline ? ` · ${escapeHtml(formatMadridShort(deadline))}` : ''}`);
+  // Con cierre del staff se puede volver al automático (domingo 23:59 tras el partido).
+  const autoButton = match.mvpClosesAt
+    ? `<button type="button" class="btn btn-secondary" data-action="staff-mvp-auto" data-match-id="${match.id}">Volver al cierre automático</button>`
+    : '';
   const voterNames = (voters || []).map((v) => getProfileName(v.voter_user_id) || 'Jugador').sort((a, b) => a.localeCompare(b, 'es'));
   const played = getMatches().filter((m) => isUuid(m.id) && new Date(m.date).getTime() <= Date.now())
     .sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -3981,7 +4216,7 @@ function renderStaffMvp() {
       <div class="admin-section-head">
         <div>
           <h3 class="section-title">MVP</h3>
-          <p class="muted">${open ? 'Votación abierta' : `Votación cerrada${match.mvpClosesAt ? ` · ${escapeHtml(formatMadridShort(match.mvpClosesAt))}` : ''}`}</p>
+          <p class="muted">${statusText}</p>
         </div>
         <span class="acta-pill">${voters ? `${voters.length} votos` : '…'}</span>
       </div>
@@ -3992,7 +4227,8 @@ function renderStaffMvp() {
       <div class="admin-inline-actions">
         ${open
           ? `<button type="button" class="btn btn-secondary" data-action="staff-mvp-close" data-match-id="${match.id}">Cerrar votación ya</button>`
-          : `<button type="button" class="btn btn-secondary" data-action="staff-mvp-reopen" data-match-id="${match.id}">Reabrir votación</button>`}
+          : (started ? `<button type="button" class="btn btn-secondary" data-action="staff-mvp-reopen" data-match-id="${match.id}">Reabrir 24 h</button>` : '')}
+        ${autoButton}
       </div>
     </section>
   `;
@@ -4030,9 +4266,10 @@ async function setMatchClosure(kind, matchId, value) {
   const stored = state.data.matches.find((m) => m.id === matchId);
   if (stored) stored[kind === 'mvp' ? 'mvpClosesAt' : 'attendanceClosesAt'] = value;
   renderAll();
+  const closedNow = Boolean(value) && new Date(value).getTime() <= Date.now();
   showToast(kind === 'mvp'
-    ? (value ? 'Votación MVP cerrada' : 'Votación MVP reabierta')
-    : (value && new Date(value).getTime() <= Date.now() ? 'Convocatoria cerrada' : 'Convocatoria actualizada'), 'success');
+    ? (closedNow ? 'Votación MVP cerrada' : (value ? 'Votación MVP reabierta 24 h' : 'Vuelve el cierre automático (domingo 23:59)'))
+    : (closedNow ? 'Convocatoria cerrada' : 'Convocatoria actualizada'), 'success');
 }
 
 async function saveStaffPlayer(playerId) {
@@ -4592,6 +4829,7 @@ function openAdminLineupForMatch(matchId) {
   if (!(BETA_ENABLED ? isStaff() : isAdmin())) return showToast('Solo staff', 'error');
   if (!isUuid(matchId)) return showToast('Este partido no es UUID', 'error');
   state.lineupEditor.selectedMatchId = matchId;
+  state.lineupEditor.selectedMatchAuto = false;
   state.staff.jornadaMatchId = matchId;
   hydrateLineupEditor(matchId);
   window.location.hash = staffHash('jornada');
@@ -4703,6 +4941,7 @@ function renderMatchModalContent(match) {
     `;
     $('modalGoConvBtn')?.addEventListener('click', () => {
       state.selectedMatchId = match.id;
+      state.selectedMatchAuto = match.id === getDefaultConvocatoriaMatch()?.id;
       $('matchModal')?.close();
       window.location.hash = '#convocatoria';
       renderConvocatoria();
@@ -4856,14 +5095,24 @@ function applyAuthUI(session) {
 async function hydrateSessionData() {
   await loadData();
   await refreshPostMatchState();
-  state.selectedMatchId = state.selectedMatchId || getUpcomingMatch()?.id || getMatches()[0]?.id;
+  // Paso 8 (D5): sin elección manual, cada recarga vuelve al partido activo.
+  const defaultMatch = getDefaultConvocatoriaMatch();
+  if (!state.selectedMatchId || state.selectedMatchAuto !== false) {
+    state.selectedMatchId = defaultMatch?.id || null;
+    state.selectedMatchAuto = true;
+  }
   await loadConvocatoriaData(state.selectedMatchId);
-  const mvpDefaultMatch = isUuid(getUpcomingMatch()?.id)
-    ? getUpcomingMatch()
-    : getMatches().find((m) => isUuid(m.id));
-  await loadMvpData(state.mvp.selectedMatchId || mvpDefaultMatch?.id || null);
-  const lineupMatchId = getMatches().find((m) => isUuid(m.id))?.id || null;
-  if (lineupMatchId) hydrateLineupEditor(lineupMatchId);
+  if (!state.mvp.selectedMatchId || state.mvp.selectedMatchAuto !== false) {
+    state.mvp.selectedMatchId = getMvpDefaultMatch()?.id || null;
+    state.mvp.selectedMatchAuto = true;
+  }
+  await loadMvpData(state.mvp.selectedMatchId);
+  // Editor de alineación: el partido activo, salvo que se haya elegido otro.
+  // Con cambios sin guardar no se toca.
+  const lineupMatchId = state.lineupEditor.selectedMatchAuto === false && isUuid(state.lineupEditor.selectedMatchId)
+    ? state.lineupEditor.selectedMatchId
+    : (isUuid(defaultMatch?.id) ? defaultMatch.id : null);
+  if (lineupMatchId && !state.lineupEditor.isDirty) hydrateLineupEditor(lineupMatchId);
 }
 
 async function syncSession() {
@@ -4931,8 +5180,11 @@ function bindEvents() {
   });
 
   $('goConfirmBtn').addEventListener('click', () => {
-    const nextMatchId = getUpcomingMatch()?.id;
-    if (isUuid(nextMatchId)) state.selectedMatchId = nextMatchId;
+    const nextMatchId = getActiveMatch()?.id;
+    if (isUuid(nextMatchId)) {
+      state.selectedMatchId = nextMatchId;
+      state.selectedMatchAuto = true;
+    }
     window.location.hash = '#convocatoria';
     renderConvocatoria();
     route();
@@ -4940,6 +5192,7 @@ function bindEvents() {
 
   $('matchSelector').addEventListener('change', async (e) => {
     state.selectedMatchId = e.target.value;
+    state.selectedMatchAuto = false;
     console.log('[attendance] match change', state.selectedMatchId, typeof state.selectedMatchId);
     await loadConvocatoriaData(state.selectedMatchId);
     renderConvocatoria();
@@ -5045,7 +5298,8 @@ function bindEvents() {
       if (!isStaff() || !isUuid(matchId) || !isUuid(userId)) return showToast('No se puede cambiar esta respuesta', 'error');
       const ok = await saveAttendance(matchId, userId, status);
       if (!ok) return;
-      state.staff.expandedPlayerId = null;
+      // Con «Voy» la fila sigue abierta para responder lo del coche.
+      if (status !== 'yes' || !state.convocatoria.carColumn) state.staff.expandedPlayerId = null;
       await loadConvocatoriaData(matchId);
       state.homeAttendanceSummary = { matchId: null, status: 'idle', counts: null };
       renderAll();
@@ -5075,7 +5329,13 @@ function bindEvents() {
       return;
     }
 
+    // Paso 8: con la ventana automática, reabrir es fijar un cierre nuevo (24 h desde ahora).
     if (btn.dataset.action === 'staff-mvp-reopen') {
+      await setMatchClosure('mvp', btn.dataset.matchId, new Date(Date.now() + 24 * 3600 * 1000).toISOString());
+      return;
+    }
+
+    if (btn.dataset.action === 'staff-mvp-auto') {
       await setMatchClosure('mvp', btn.dataset.matchId, null);
       return;
     }
@@ -5157,6 +5417,26 @@ function bindEvents() {
       showToast('Asistencia guardada');
     }
 
+    // Paso 7: «¿Vienes en coche?» en la fila propia (Convocatoria) o desde Staff.
+    if (btn.dataset.action === 'att-car' || btn.dataset.action === 'staff-att-car') {
+      const { matchId, userId } = btn.dataset;
+      const fromStaff = btn.dataset.action === 'staff-att-car';
+      if (fromStaff ? !isStaff() : userId !== getSessionUser()?.id) {
+        showToast('Sin permisos para cambiar esta respuesta', 'error');
+        return;
+      }
+      const ok = await saveAttendanceCar(matchId, userId, btn.dataset.value === 'yes');
+      if (!ok) return;
+      state.homeAttendanceSummary = { matchId: null, status: 'idle', counts: null };
+      if (fromStaff) {
+        renderAll();
+      } else {
+        renderConvocatoria();
+        renderHome();
+      }
+      return;
+    }
+
     if (btn.dataset.action === 'open-match') {
       openMatchModal(btn.dataset.id);
       return;
@@ -5166,6 +5446,7 @@ function bindEvents() {
 
   $('mvpMatchSelector').addEventListener('change', async (e) => {
     state.mvp.selectedMatchId = e.target.value;
+    state.mvp.selectedMatchAuto = false;
     await loadMvpData(state.mvp.selectedMatchId);
     renderMvp();
   });
