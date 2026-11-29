@@ -21,7 +21,7 @@ insert into tmp_schedule_2026_2027 (date_time, opponent, is_home, venue) values
   ('2026-11-20 21:25 Europe/Madrid', 'Élite FC', false, 'Tarr F7 P2'),
   ('2026-11-27 22:20 Europe/Madrid', 'CACO BLANCO', true, 'Tarr F7 P3'),
   ('2026-12-04 22:20 Europe/Madrid', 'CD Txonda Pumas', false, 'Tarr F7 P3'),
-  ('2026-12-11 21:25 Europe/Madrid', 'Canarinha', true, 'Tarr F7 P1'),
+  ('2026-12-11 21:25 Europe/Madrid', 'Canarinha', true, 'Tarr F7 P2'), -- P2 según la liga (corregido el 29/11)
   ('2027-01-08 23:15 Europe/Madrid', 'VALLE BRONX', false, 'Tarr F7 P1'),
   ('2027-01-15 22:20 Europe/Madrid', 'La Guineueta', true, 'Tarr F7 P3'),
   ('2027-01-22 21:25 Europe/Madrid', 'Falsetes', false, 'Tarr F7 P2'),

@@ -2362,3 +2362,37 @@ main {
 .squad-admin-row.is-inactive strong {
   color: var(--muted);
 }
+
+/* ===== Paso 2 · Calendario: jornadas de descanso ===== */
+.list li.calendar-rest {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border: 1px dashed #cfe2ff;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .6);
+  color: var(--muted);
+}
+
+.calendar-rest__round {
+  display: grid;
+  place-items: center;
+  min-height: 32px;
+  border-radius: 999px;
+  background: rgba(216, 180, 65, .18);
+  color: #76580a;
+  font-size: .8rem;
+  font-weight: 900;
+}
+
+.calendar-rest strong {
+  display: block;
+  color: var(--navyText);
+}
+
+.calendar-rest small {
+  font-size: .78rem;
+}

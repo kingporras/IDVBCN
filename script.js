@@ -79,13 +79,54 @@ const state = {
 
 const MATCH_RESULT_COLS = { home: 'result_home', away: 'result_away' };
 const AUTO_REFRESH_COOLDOWN_MS = 45 * 1000;
+// Liga oficial 2026-27: Apúntamelo, grupo 4413 (Divendres 1a Lliga) y equipo 31619.
 const OFFICIAL_LINKS = {
   instagram: 'https://instagram.com/interdeverdunbcn',
-  standings: 'https://apuntamelo.com/grupo/9/26/0/653/0/3349/0',
-  calendar: 'https://apuntamelo.com/grupo/9/26/0/653/0/3349/0',
-  team: 'https://apuntamelo.com/equipo/9/26/0/653/0/3349/26489/0',
-  club: 'https://apuntamelo.com/equipo/9/26/0/653/0/3349/26489/0'
+  standings: 'https://apuntamelo.com/clasificacion-grupo/4413',
+  calendar: 'https://apuntamelo.com/partidos-grupo/4413',
+  team: 'https://apuntamelo.com/equipo/31619',
+  club: 'https://apuntamelo.com/equipo/31619'
 };
+
+// Jornadas de la liga 2026-27 (18 jornadas, 9 equipos). El Inter descansa en J5 y J14.
+// Cada partido toma su jornada por fecha (±3 días); no se guarda en Supabase.
+// J14 no tiene fecha confirmada: va entre J13 (11/12) y J15 (08/01).
+const LEAGUE_ROUNDS = [
+  { round: 1, date: '2026-09-18' },
+  { round: 2, date: '2026-09-25' },
+  { round: 3, date: '2026-10-02' },
+  { round: 4, date: '2026-10-09' },
+  { round: 5, date: '2026-10-16', rest: true },
+  { round: 6, date: '2026-10-23' },
+  { round: 7, date: '2026-10-30' },
+  { round: 8, date: '2026-11-06' },
+  { round: 9, date: '2026-11-13' },
+  { round: 10, date: '2026-11-20' },
+  { round: 11, date: '2026-11-27' },
+  { round: 12, date: '2026-12-04' },
+  { round: 13, date: '2026-12-11' },
+  { round: 14, date: '2026-12-18', rest: true, dateUnconfirmed: true },
+  { round: 15, date: '2027-01-08' },
+  { round: 16, date: '2027-01-15' },
+  { round: 17, date: '2027-01-22' },
+  { round: 18, date: '2027-01-29' }
+];
+const ROUND_MATCH_WINDOW_MS = 3.5 * 24 * 60 * 60 * 1000;
+
+function roundDateMs(entry) {
+  return new Date(`${entry.date}T12:00:00Z`).getTime();
+}
+
+function getMatchRound(match) {
+  const time = new Date(match?.date || '').getTime();
+  if (!Number.isFinite(time)) return null;
+  const entry = LEAGUE_ROUNDS.find((item) => !item.rest && Math.abs(roundDateMs(item) - time) <= ROUND_MATCH_WINDOW_MS);
+  return entry ? entry.round : null;
+}
+
+function getRestRounds() {
+  return LEAGUE_ROUNDS.filter((item) => item.rest);
+}
 const CLUB_MESSAGES = [
   'Juntos somos más fuertes.',
   'Presión, intensidad y cabeza.',
@@ -1547,10 +1588,11 @@ function renderMatchdayCard(match, options = {}) {
   }
   const display = getMatchDisplay(match);
   const compact = Boolean(options.compact);
+  const round = getMatchRound(match);
   return `
     <div class="matchday-card ${compact ? 'matchday-card--compact' : ''}">
       <div class="matchday-card__top">
-        <span>${escapeHtml(display.status)}</span>
+        <span>${round ? `J${round} · ` : ''}${escapeHtml(display.status)}</span>
         <small>${escapeHtml(match.home ? 'Casa' : 'Fuera')}</small>
       </div>
       <div class="matchday-card__teams">
@@ -2713,13 +2755,41 @@ function renderCalendario() {
     return;
   }
 
-  const filtered = matches.filter((match) => matchPassesCalendarFilter(match, state.calendarFilter || 'all'));
+  const filter = state.calendarFilter || 'all';
+  const filtered = matches.filter((match) => matchPassesCalendarFilter(match, filter));
   if (!filtered.length) {
     $('calendarList').innerHTML = '<li class="empty-state">No hay partidos para este filtro.</li>';
     return;
   }
 
-  $('calendarList').innerHTML = filtered.map((m) => {
+  // Jornadas de descanso: en «Todos» siempre y en «Próximos» mientras no hayan pasado.
+  const items = filtered.map((match) => ({ time: new Date(match.date).getTime(), match }));
+  if (filter === 'all' || filter === 'upcoming') {
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    getRestRounds().forEach((rest) => {
+      const time = roundDateMs(rest);
+      if (filter === 'upcoming' && time < startOfToday.getTime()) return;
+      items.push({ time, rest });
+    });
+  }
+  items.sort((a, b) => a.time - b.time);
+
+  $('calendarList').innerHTML = items.map(({ match: m, rest }) => {
+    if (rest) {
+      const when = rest.dateUnconfirmed
+        ? 'Fecha por confirmar'
+        : new Date(roundDateMs(rest)).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+      return `
+        <li class="calendar-rest">
+          <span class="calendar-rest__round">J${rest.round}</span>
+          <div>
+            <strong>Descanso</strong>
+            <small>${escapeHtml(when)} · El Inter no juega esta jornada</small>
+          </div>
+        </li>
+      `;
+    }
     const display = getMatchDisplay(m);
     return `
       <li class="calendar-match ${display.hasResult ? 'is-final' : 'is-open'}">
