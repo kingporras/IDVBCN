@@ -2331,3 +2331,26 @@ main {
 .formation-toggle button {
   min-height: 44px;
 }
+
+/* ===== Paso 5b · Cierre de convocatoria ===== */
+.convocatoria-deadline {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: .82rem;
+  font-weight: 700;
+}
+
+.convocatoria-deadline.is-closed {
+  padding: 8px 10px;
+  border: 1px solid #f3bbbb;
+  border-radius: 12px;
+  background: #fff0f0;
+  color: #9b2f2f;
+}
+
+.attendance-closed-note {
+  margin: 6px 0 0;
+  color: #9b2f2f;
+  font-size: .8rem;
+  font-weight: 700;
+}

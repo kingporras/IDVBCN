@@ -366,6 +366,11 @@ function mapMatchRow(row) {
     venue: row.venue || 'Velòdrom F7',
     // matches.lineup_formation (paso 4). Sin columna o sin valor: null.
     lineupFormation: row.lineup_formation || null,
+    // Paso 5b: cierres y autoría (columnas nuevas; sin ellas, null).
+    attendanceClosesAt: row.attendance_closes_at || null,
+    lineupPublishedAt: row.lineup_published_at || null,
+    lineupPublishedBy: row.lineup_published_by || null,
+    mvpClosesAt: row.mvp_closes_at || null,
     result,
     [MATCH_RESULT_COLS.home]: row[MATCH_RESULT_COLS.home],
     [MATCH_RESULT_COLS.away]: row[MATCH_RESULT_COLS.away]
@@ -483,6 +488,12 @@ async function saveAttendance(matchId, userId, status) {
     return false;
   }
 
+  const match = getMatches().find((m) => m.id === matchId);
+  if (!isAttendanceOpen(match) && !isStaff()) {
+    showToast('La convocatoria está cerrada: ya no se puede cambiar la respuesta.', 'error');
+    return false;
+  }
+
   const normalizedStatus = normalizeAttendanceStatus(status);
   const { data, error } = await supabaseClient
     .from('attendance')
@@ -492,7 +503,9 @@ async function saveAttendance(matchId, userId, status) {
   if (error) {
     console.error('[attendance] error', error);
     state.convocatoria.lastSaveResult = JSON.stringify({ ok: false, message: error.message, code: error.code });
-    showToast('Error guardando asistencia: ' + (error.message || error.code), 'error');
+    showToast(isRlsPermissionError(error)
+      ? 'La convocatoria está cerrada: ya no se puede cambiar la respuesta.'
+      : 'Error guardando asistencia: ' + (error.message || error.code), 'error');
     return false;
   }
 
@@ -2156,6 +2169,56 @@ function getSessionUser() {
   };
 }
 
+// Staff = admin o entrenador (profiles.role). Plantilla y cuotas siguen siendo de isAdmin().
+function isStaff() {
+  const role = String(state.profile?.role || '').trim().toLowerCase();
+  return role === 'admin' || role === 'coach';
+}
+
+// --- Fechas en hora de Madrid (I5): misma regla que attendance_deadline() en Supabase ---
+function getMadridParts(date) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+  }).formatToParts(date);
+  const value = Object.fromEntries(parts.map((p) => [p.type, Number(p.value)]));
+  return { y: value.year, m: value.month, d: value.day, h: value.hour, mi: value.minute, s: value.second };
+}
+
+function madridLocalToDate(y, m, d, h, mi, s) {
+  const guess = Date.UTC(y, m - 1, d, h, mi, s);
+  const p = getMadridParts(new Date(guess));
+  const offset = Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi, p.s) - guess;
+  return new Date(guess - offset);
+}
+
+// Cierre de la convocatoria: el fijado por el staff o el jueves anterior a las 23:59:59 (Madrid).
+function getAttendanceDeadline(match) {
+  if (!match) return null;
+  if (match.attendanceClosesAt) return new Date(match.attendanceClosesAt);
+  const matchDate = new Date(match.date);
+  if (Number.isNaN(matchDate.getTime())) return null;
+  const local = getMadridParts(matchDate);
+  const weekday = new Date(Date.UTC(local.y, local.m - 1, local.d)).getUTCDay();
+  const isoWeekday = weekday === 0 ? 7 : weekday;
+  const daysBack = ((isoWeekday - 4 + 7) % 7) || 7;
+  const thursday = new Date(Date.UTC(local.y, local.m - 1, local.d - daysBack));
+  return madridLocalToDate(thursday.getUTCFullYear(), thursday.getUTCMonth() + 1, thursday.getUTCDate(), 23, 59, 59);
+}
+
+function isAttendanceOpen(match) {
+  const deadline = getAttendanceDeadline(match);
+  return !deadline || Date.now() < deadline.getTime();
+}
+
+function isMvpVotingOpen(match) {
+  return !match?.mvpClosesAt || Date.now() < new Date(match.mvpClosesAt).getTime();
+}
+
+function formatMadridDeadline(date) {
+  return date.toLocaleString('es-ES', { timeZone: 'Europe/Madrid', weekday: 'long', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
 function isAdmin() {
   return String(state.profile?.role || '').trim().toLowerCase() === 'admin';
 }
@@ -2330,9 +2393,12 @@ function renderHome() {
   const meStatus = canConfirmNextMatch && state.selectedMatchId === nextMatch.id
     ? getConvocatoriaStatusForPlayer(me.id)
     : 'pending';
+  const nextMatchClosed = canConfirmNextMatch && !isAttendanceOpen(nextMatch) && !isStaff();
   $('goConfirmBtn').textContent = !canConfirmNextMatch
     ? 'Ir a Convocatoria'
-    : (meStatus === 'yes' ? 'Asistencia confirmada · Cambiar' : 'Confirmar asistencia');
+    : (nextMatchClosed
+      ? 'Convocatoria cerrada · Ver lista'
+      : (meStatus === 'yes' ? 'Asistencia confirmada · Cambiar' : 'Confirmar asistencia'));
 
   if ($('homePendingHint')) $('homePendingHint').textContent = '';
   $('topMvpList').innerHTML = ranking.slice(0, 5).map((p, index) => `
@@ -2404,12 +2470,30 @@ function renderConvocatoria() {
   const members = getConvocatoriaMembers(players);
   const counts = countConvocatoriaStatuses(members.filter((p) => !isCoach(p)));
 
+  // Cierre de convocatoria (paso 5b): después, el jugador ya no puede cambiar; el staff sí.
+  const selectedMatch = getMatches().find((m) => m.id === state.selectedMatchId);
+  const deadline = getAttendanceDeadline(selectedMatch);
+  const attendanceOpen = isAttendanceOpen(selectedMatch);
+  const deadlineEl = $('convocatoriaDeadline');
+  if (deadlineEl) {
+    deadlineEl.classList.toggle('is-closed', !attendanceOpen);
+    deadlineEl.textContent = !deadline
+      ? ''
+      : (attendanceOpen
+        ? `Se cierra el ${formatMadridDeadline(deadline)}.`
+        : `Convocatoria cerrada desde el ${formatMadridDeadline(deadline)}.${isStaff() ? ' Como staff puedes seguir cambiándola.' : ''}`);
+  }
+
   const renderRow = (p) => {
     const userId = state.convocatoria.profileIdByPlayerId[p.id];
     const st = getConvocatoriaStatusForPlayer(p.id);
     const isOwnPlayer = p.id === sessionUser?.playerId;
-    // Los botones solo salen en la fila propia (el staff podrá cambiar otras en el paso 5).
-    const showActions = isOwnPlayer && Boolean(userId) && userId === authUid;
+    // Los botones solo salen en la fila propia (el staff cambiará otras desde Staff, paso 5c).
+    const isOwnAccount = isOwnPlayer && Boolean(userId) && userId === authUid;
+    const showActions = isOwnAccount && (attendanceOpen || isStaff());
+    const closedNote = isOwnAccount && !showActions
+      ? '<p class="attendance-closed-note">Convocatoria cerrada: ya no puedes cambiar tu respuesta.</p>'
+      : '';
 
     return `<li class="attendance-row ${statusClass(st)} ${isOwnPlayer ? 'is-me' : ''}">
       <div class="attendance-row__main">
@@ -2417,6 +2501,7 @@ function renderConvocatoria() {
         <strong>${escapeHtml(p.name)}${isOwnPlayer ? ' <small>(tú)</small>' : ''}</strong>
         <span class="badge attendance-status ${statusClass(st)}">${statusLabel(st)}</span>
       </div>
+      ${closedNote}
       ${showActions ? `<div class="att-actions">
         <button type="button" data-action="att" data-player-id="${p.id}" data-user-id="${userId}" data-status="yes">Voy</button>
         <button type="button" data-action="att" data-player-id="${p.id}" data-user-id="${userId}" data-status="maybe">Duda</button>
@@ -2729,6 +2814,10 @@ async function resolveMvpPayload(matchId, playerId) {
 }
 
 async function saveMvpVote(matchId, votedPlayerId) {
+  if (!isMvpVotingOpen(getMatches().find((m) => m.id === matchId))) {
+    showToast('La votación MVP de este partido está cerrada.', 'error');
+    return false;
+  }
   // Doble comprobación antes de enviar nada (Supabase lo vuelve a comprobar).
   const blockReason = getMvpVoteBlockReason(votedPlayerId);
   if (blockReason) {
@@ -2809,8 +2898,15 @@ function renderMvp() {
       <small>${lastMatch ? escapeHtml(formatMatchShort(lastMatch)) : 'Cuando haya acta aparecerá aquí.'}</small>
     </section>
   `;
+  // Votación cerrada por el staff (paso 5b): botón desactivado y aviso.
+  const mvpOpen = isMvpVotingOpen(matches.find((m) => m.id === state.mvp.selectedMatchId));
+  if ($('voteBtn')) {
+    $('voteBtn').disabled = !mvpOpen;
+    $('voteBtn').textContent = mvpOpen ? 'Votar MVP' : 'Votación cerrada';
+  }
   if ($('voteMessage')) {
-    $('voteMessage').textContent = selectedVotePlayer ? `Ya has votado a ${selectedVotePlayer.name} en este partido.` : '';
+    const votedText = selectedVotePlayer ? `Ya has votado a ${selectedVotePlayer.name} en este partido.` : '';
+    $('voteMessage').textContent = mvpOpen ? votedText : `La votación de este partido está cerrada. ${votedText}`.trim();
   }
   const podium = ranking.slice(0, 3).map((p, index) => `
     <article class="mvp-podium__card is-${index + 1}">
