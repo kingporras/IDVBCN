@@ -51,7 +51,14 @@ El rol de la cuenta va en `profiles.role`.
 
 - **Home:** «Próximo partido» (o «Partido de la jornada» si ya ha empezado), confirmar asistencia,
   «Actualizar app», resumen de la convocatoria (voy, dudas, no voy, pendientes y en coche),
-  jugador destacado, alineación publicada, último partido, estadísticas y top MVP.
+  jugador destacado, alineación publicada, «Plan de partido» (tablero de ideas), último partido,
+  estadísticas y top MVP.
+- **Plan de partido (ideas del equipo):** cada cuenta escribe una idea para el partido activo
+  (hasta 300 caracteres) y todos leen las de todos, con dorsal, nombre y «Entrenador» si lo es.
+  Se puede cambiar o borrar (dejando el cuadro vacío) hasta la hora del partido; si se cambia,
+  sale «editada». Con el cuadro vacío salen ejemplos de guía. El staff puede quitar una idea
+  fuera de tono (no editarla) y volver a mostrarla; el autor ve que se la han quitado. Las ideas
+  de cada partido quedan en su ficha del calendario (pestaña «Plan táctico»), solo para leer.
 - **Convocatoria:** Voy / Duda / No voy por partido, agrupado en entrenadores, porteros y
   jugadores; pregunta «¿Vienes en coche?»; hora de cierre visible.
 - **Calendario:** partidos y jornadas sin partido, con filtros y ficha de cada partido. La J5
@@ -89,6 +96,9 @@ El rol de la cuenta va en `profiles.role`.
   puede cerrarla antes, reabrirla 24 h o volver al cierre automático (`mvp_voting_open()`).
 - **Lista de tareas de Staff:** sigue al partido jugado hasta su domingo a las 23:59 (por el acta
   y el MVP) y después pasa al siguiente.
+- **Ideas para el partido:** el tablero de cada partido se abre el día siguiente al partido
+  anterior a las 09:00 (el sábado) y se cierra a la hora del partido. Se comprueba también en
+  Supabase (`match_ideas_open()`). No se borra nada: las ideas anteriores se guardan.
 
 ## Estilo (C · Vitrina dorada)
 
@@ -106,7 +116,7 @@ del iPhone.
 ## Base de datos (resumen)
 
 - **Tablas:** `players`, `profiles`, `matches`, `attendance`, `lineups`, `match_events`,
-  `match_reports`, `mvp_votes`, `payment_settings`, `player_payments`, `club_honours`.
+  `match_reports`, `mvp_votes`, `match_ideas`, `payment_settings`, `player_payments`, `club_honours`.
   Se conservan sin uso `inter_tv_assets`, `player_media` y `ai_generated_content`
   (Inter TV e Inter AI se retiraron de la app).
 - **Columnas añadidas en el plan:** `players.role`; `matches.attendance_closes_at`,
@@ -114,13 +124,14 @@ del iPhone.
   `attendance.comes_by_car`.
 - **Funciones:** `is_staff`, `is_admin`, `is_admin_user`, `attendance_deadline`,
   `attendance_open`, `set_attendance_closes_at`, `save_lineup`, `save_match_acta`,
-  `mvp_vote_target_allowed`, `mvp_voting_deadline`, `mvp_voting_open`, `set_mvp_closes_at`.
+  `mvp_vote_target_allowed`, `mvp_voting_deadline`, `mvp_voting_open`, `set_mvp_closes_at`,
+  `match_ideas_opens_at`, `match_ideas_open`, `set_match_idea_hidden`.
 
 ## Cómo se publica
 
 1. Rama nueva desde `main` y pull request; nunca push directo a `main`.
 2. Cada cambio de HTML, CSS o JS sube la versión de caché (`service-worker.js` y los `?v=` de
-   `index.html`; ahora **v25**). Los móviles se actualizan con «Actualizar app».
+   `index.html`; ahora **v26**). Los móviles se actualizan con «Actualizar app».
 3. Cada cambio en Supabase va en `supabase_AAAAMMDD_tema.sql` (reejecutable), con su
    `_rollback.sql` y copia CSV previa de las tablas afectadas en `IDVBCN-backups/`. Primero el
    SQL (solo añade cosas) y después el código.
@@ -146,6 +157,7 @@ del iPhone.
 | 7 + 8 · Coche y jornada | kingporras/IDVBCN#50 | «¿Vienes en coche?», partido activo automático y ventana del MVP |
 | Puesta en marcha + 9 · Limpieza | kingporras/IDVBCN#51 | Staff y estilo C para todos, Admin antiguo retirado, Karlos y Supi a `coach`, `data.json` fuera de la caché, este dossier |
 | Diseño 2026 + decisiones del club | kingporras/IDVBCN#52 | Fondo y escudo 2026, Home y barra como la referencia, iconos de la app, J14 suspendida |
+| Ideas para el partido | rama `fase-10-ideas-partido` | Tablero semanal de ideas del equipo en «Plan de partido» (tabla `match_ideas`) |
 
 ## Notas
 
