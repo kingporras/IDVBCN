@@ -1741,9 +1741,7 @@ main {
 
 .featured-player span,
 .honours-showcase__hero span,
-.admin-command-card span,
-.inter-tv-brand span,
-.inter-tv-card__head span {
+.admin-command-card span {
   display: block;
   color: #7b5b08;
   font-size: .72rem;
@@ -1847,9 +1845,7 @@ main {
   border: 1px solid #efd27a;
 }
 
-.honour-card strong,
-.inter-tv-brand strong,
-.inter-tv-card__head strong {
+.honour-card strong {
   display: block;
   color: #123555;
 }
@@ -1864,124 +1860,6 @@ main {
   margin: 4px 0 0;
   color: #315879;
   font-size: .82rem;
-}
-
-.inter-tv-card {
-  display: grid;
-  gap: 10px;
-  border: 1px solid rgba(73,169,255,.24);
-  border-radius: 20px;
-  padding: 12px;
-  overflow: hidden;
-  background:
-    radial-gradient(circle at 86% 16%, rgba(216,180,65,.16), transparent 32%),
-    linear-gradient(180deg, #fff, #f7fbff);
-}
-
-.inter-tv-brand,
-.inter-tv-card__head {
-  display: grid;
-  grid-template-columns: 46px minmax(0, 1fr);
-  gap: 10px;
-  align-items: center;
-}
-
-.inter-tv-brand img {
-  width: 46px;
-  height: 46px;
-  object-fit: contain;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 0 2px rgba(216,180,65,.32);
-}
-
-.inter-tv-stage {
-  position: relative;
-  min-height: 150px;
-  border-radius: 18px;
-  overflow: hidden;
-  color: #fff;
-  background:
-    radial-gradient(circle at 12% 18%, rgba(216,180,65,.34), transparent 34%),
-    linear-gradient(135deg, #0f2d49, #1e74b8);
-}
-
-.inter-tv-slide {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  align-content: center;
-  gap: 5px;
-  padding: 18px;
-  opacity: 0;
-  transform: translateY(10px);
-  animation: interTvSlide calc(var(--slide-count, 3) * 3.8s) infinite;
-  animation-delay: calc(var(--i, 0) * 3.8s);
-}
-
-.inter-tv-card.is-paused .inter-tv-slide,
-.inter-tv-card.is-paused .inter-tv-progress {
-  animation-play-state: paused;
-}
-
-.inter-tv-slide span {
-  color: #f2d36f;
-  font-size: .72rem;
-  font-weight: 900;
-  text-transform: uppercase;
-}
-
-.inter-tv-slide h3,
-.inter-tv-slide p {
-  margin: 0;
-}
-
-.inter-tv-slide h3 {
-  font-size: 1.3rem;
-}
-
-.inter-tv-slide p {
-  color: rgba(255,255,255,.82);
-  font-size: .9rem;
-}
-
-.inter-tv-progress {
-  position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 12px;
-  height: 4px;
-  border-radius: 999px;
-  background: rgba(255,255,255,.22);
-  overflow: hidden;
-}
-
-.inter-tv-progress::before {
-  content: '';
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: #d8b441;
-  transform-origin: left;
-  animation: interTvProgress calc(var(--slide-count, 3) * 3.8s) linear infinite;
-}
-
-.inter-tv-actions {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 7px;
-}
-
-.inter-tv-actions .btn {
-  min-height: 38px;
-  padding: 8px;
-  font-size: .78rem;
-}
-
-.inter-tv-card--video video {
-  width: 100%;
-  border-radius: 16px;
-  background: #0f2d49;
 }
 
 .admin-command-card {
@@ -2108,35 +1986,6 @@ main {
   font-size: .74rem;
 }
 
-.player-media-card {
-  margin-top: 12px;
-  display: grid;
-  gap: 8px;
-}
-
-.player-media-card h4,
-.player-media-card p,
-.player-media-card blockquote {
-  margin: 0;
-}
-
-.player-media-card blockquote {
-  border-left: 3px solid var(--dorado);
-  padding-left: 10px;
-  color: #315879;
-  font-weight: 800;
-}
-
-@keyframes interTvSlide {
-  0%, 28% { opacity: 1; transform: translateY(0); }
-  34%, 100% { opacity: 0; transform: translateY(-10px); }
-}
-
-@keyframes interTvProgress {
-  from { transform: scaleX(0); }
-  to { transform: scaleX(1); }
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -2145,17 +1994,6 @@ main {
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
     transition-duration: .01ms !important;
-  }
-
-  .inter-tv-slide {
-    opacity: 1;
-    position: relative;
-    transform: none;
-  }
-
-  .inter-tv-slide:not(:first-child),
-  .inter-tv-progress {
-    display: none;
   }
 }
 
@@ -2216,8 +2054,7 @@ main {
   .modal-kpi-grid,
   .payment-summary-grid,
   .payment-settings-grid,
-  .admin-command-grid,
-  .inter-tv-actions {
+  .admin-command-grid {
     grid-template-columns: 1fr;
   }
 

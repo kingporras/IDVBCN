@@ -47,10 +47,6 @@ const state = {
   calendarFilter: 'all',
   clubMessageSeed: Date.now(),
   matchEventsByMatch: {},
-  interTvAssets: [],
-  interTvStatus: 'idle',
-  playerMediaByPlayerId: {},
-  platformSchemaStatus: 'unknown',
   officialLeagueTab: 'standings',
   matchModal: {
     matchId: null,
@@ -61,10 +57,6 @@ const state = {
     settings: null,
     rows: [],
     error: ''
-  },
-  interAi: {
-    status: 'idle',
-    text: ''
   },
   lineupsByMatch: {},
   lineupEditor: {
@@ -168,57 +160,6 @@ const CLUB_HONOURS = [
     description: 'Invierno y verano en la misma temporada. De competir a dominar Canyelles.'
   }
 ];
-
-const INTER_TV_TYPES = {
-  match_preview: {
-    label: 'Previa del partido',
-    title: 'Inter TV · Previa',
-    accent: 'var(--celeste)',
-    scriptLabel: 'Guion previa'
-  },
-  convocatoria: {
-    label: 'Convocatoria abierta',
-    title: 'Inter TV · Convocatoria',
-    accent: 'var(--dorado)',
-    scriptLabel: 'Guion convocatoria'
-  },
-  match_recap: {
-    label: 'Resumen postpartido',
-    title: 'Inter TV · Resumen',
-    accent: '#4ecf8f',
-    scriptLabel: 'Guion resumen'
-  },
-  mvp: {
-    label: 'MVP de la jornada',
-    title: 'Inter TV · MVP',
-    accent: '#ffd76f',
-    scriptLabel: 'Guion MVP'
-  },
-  payment_reminder: {
-    label: 'Recordatorio de pago',
-    title: 'Inter TV · Cuotas',
-    accent: '#ffb36b',
-    scriptLabel: 'Guion pagos'
-  },
-  honours: {
-    label: 'Historia del club',
-    title: 'Inter TV · Palmarés',
-    accent: 'var(--dorado)',
-    scriptLabel: 'Guion palmarés'
-  },
-  player: {
-    label: 'Presentación de jugador',
-    title: 'Inter TV · Jugador',
-    accent: 'var(--celeste)',
-    scriptLabel: 'Guion jugador'
-  },
-  captain_message: {
-    label: 'Mensaje del capitán',
-    title: 'Inter TV · Capitán',
-    accent: '#0f2d49',
-    scriptLabel: 'Guion capitán'
-  }
-};
 
 const PAYMENT_SEASON = '2025-2026';
 const DEFAULT_PAYMENT_SETTINGS = {
@@ -609,37 +550,6 @@ async function loadData() {
         state.matchEventsByMatch[matchId].push(row);
       });
       Object.values(state.matchEventsByMatch).forEach((rows) => rows.sort((a, b) => Number(a.sequence || 0) - Number(b.sequence || 0)));
-    }
-
-    const [tvAssetsRes, playerMediaRes] = await Promise.allSettled([
-      supabaseClient.from('inter_tv_assets').select('id,type,match_id,player_id,title,script,heygen_url,auto_enabled,updated_at').order('updated_at', { ascending: false }),
-      supabaseClient.from('player_media').select('player_id,heygen_url,avatar_style,bio,phrase')
-    ]);
-
-    state.interTvAssets = [];
-    state.playerMediaByPlayerId = {};
-    state.platformSchemaStatus = 'ready';
-
-    const optionalErrors = [];
-    if (tvAssetsRes.status === 'fulfilled' && !tvAssetsRes.value?.error) {
-      state.interTvAssets = tvAssetsRes.value.data || [];
-    } else {
-      optionalErrors.push(tvAssetsRes.status === 'fulfilled' ? tvAssetsRes.value?.error : tvAssetsRes.reason);
-    }
-
-    if (playerMediaRes.status === 'fulfilled' && !playerMediaRes.value?.error) {
-      (playerMediaRes.value.data || []).forEach((row) => {
-        if (row?.player_id) state.playerMediaByPlayerId[String(row.player_id)] = row;
-      });
-    } else {
-      optionalErrors.push(playerMediaRes.status === 'fulfilled' ? playerMediaRes.value?.error : playerMediaRes.reason);
-    }
-
-    if (optionalErrors.some(isMissingOptionalSchemaError)) {
-      state.platformSchemaStatus = 'missing';
-    } else if (optionalErrors.length) {
-      state.platformSchemaStatus = 'error';
-      console.warn('[platform-modules] optional data unavailable', optionalErrors);
     }
   } catch (error) {
     console.error(error);
@@ -1973,22 +1883,6 @@ function renderOfficialLeaguePanel() {
   `;
 }
 
-function getLatestInterTvAsset(type, options = {}) {
-  const matchId = options.matchId || options.match?.id || null;
-  const playerId = options.playerId || options.player?.id || null;
-  return (state.interTvAssets || []).find((asset) => {
-    if (asset.type !== type) return false;
-    if (matchId && asset.match_id && String(asset.match_id) !== String(matchId)) return false;
-    if (playerId && asset.player_id && String(asset.player_id) !== String(playerId)) return false;
-    return true;
-  }) || null;
-}
-
-function getLastMvpName(matchId = getLastFinishedMatch()?.id) {
-  const leaders = matchId ? getMatchMvpLeaders(matchId) : [];
-  return leaders[0]?.name || '';
-}
-
 function getFeaturedPlayer() {
   // Los puntos se calculan con todos, pero el destacado es siempre un jugador activo.
   const rows = getPlayerScoreRows().filter((row) => isPlayerActive(row) && !isCoach(row));
@@ -2198,135 +2092,6 @@ async function updatePlayerPayment(playerId, action) {
   }
 }
 
-function getInterTvScript(type, options = {}) {
-  const match = options.match || getUpcomingMatch() || getLastFinishedMatch();
-  const player = options.player || getFeaturedPlayer();
-  const lastMatch = getLastFinishedMatch();
-  const mvpName = options.mvpName || getLastMvpName(lastMatch?.id);
-  const counts = getAttendanceCountsForNextMatch();
-  const paymentSummary = computePaymentsSummary();
-  const rival = match?.rival || 'rival por confirmar';
-  const date = match ? formatDate(match.date) : 'fecha por confirmar';
-  const venue = match?.venue || 'Velòdrom F7';
-  const localia = match?.home ? 'en casa' : 'fuera';
-  const result = lastMatch ? getMatchDisplay(lastMatch).score : '-';
-
-  const scripts = {
-    match_preview: `Inter TV. Próximo partido del Inter de Verdun contra ${rival}, ${date}, ${localia} en ${venue}. Equipo corto, líneas juntas y máxima intensidad desde el primer balón.`,
-    convocatoria: `Convocatoria abierta para el Inter de Verdun. ${counts ? `${counts.yes} van, ${counts.maybe} están en duda y ${counts.pending} siguen pendientes.` : 'Toca confirmar asistencia cuanto antes.'} El capitán necesita saber con quién cuenta.`,
-    match_recap: `Resumen Inter TV. Último partido: ${lastMatch ? `${lastMatch.home ? 'Inter' : lastMatch.rival} ${result} ${lastMatch.home ? lastMatch.rival : 'Inter'}` : 'sin resultado cargado todavía'}. Seguimos construyendo desde el trabajo colectivo.`,
-    mvp: `MVP de la jornada: ${mvpName || 'por decidir'}. El premio se gana compitiendo, ayudando al equipo y apareciendo cuando el partido pesa.`,
-    payment_reminder: `Recordatorio de cuotas. Total esperado ${formatMoney(paymentSummary.expected)}, cobrado ${formatMoney(paymentSummary.collected)} y pendiente ${formatMoney(paymentSummary.pendingAmount)}. Solo el admin actualiza pagos.`,
-    honours: `Historia del Inter de Verdun. Subcampeones 2023-2024, campeones de invierno y verano 2024-2025. Bicampeón Canyelles. De competir a dominar Canyelles.`,
-    player: `Presentación de jugador: ${player?.name || 'jugador del Inter'}, ${player?.position || 'plantilla'} con ${player?.goals || player?.stats?.goles || 0} goles, ${player?.assists || player?.stats?.asistencias || 0} asistencias y orgullo Inter.`,
-    captain_message: `${getClubMessage(`${state.clubMessageSeed}:captain`)} Inter de Verdun: intensidad, compromiso y cabeza hasta el final.`
-  };
-
-  return scripts[type] || scripts.match_preview;
-}
-
-function getInterTvSlides(type, options = {}) {
-  const match = options.match || getUpcomingMatch() || getLastFinishedMatch();
-  const player = options.player || getFeaturedPlayer();
-  const lastMatch = getLastFinishedMatch();
-  const mvpName = getLastMvpName(lastMatch?.id);
-  const display = match ? getMatchDisplay(match) : null;
-  const counts = getAttendanceCountsForNextMatch();
-
-  if (type === 'honours') {
-    return [
-      { kicker: 'Historia', title: 'Bicampeón Canyelles', body: 'Invierno y verano 2024-2025 con el escudo por delante.' },
-      { kicker: 'Palmarés', title: 'De competir a dominar', body: 'Subcampeón 23-24. Campeón de invierno y verano 24-25.' },
-      { kicker: 'Inter TV', title: 'EL INTER DE VERDUN', body: 'Celeste, blanco y dorado. Una historia que sigue creciendo.' }
-    ];
-  }
-
-  if (type === 'player') {
-    return [
-      { kicker: 'Jugador', title: player?.name || 'Plantilla Inter', body: player?.position || 'Siempre listo para competir.' },
-      { kicker: 'Temporada', title: `${player?.goals || player?.stats?.goles || 0}G · ${player?.assists || player?.stats?.asistencias || 0}A`, body: `${getPlayerMvpCount(player?.id)} MVP y compromiso de equipo.` },
-      { kicker: 'Inter TV', title: 'Carta del jugador', body: 'Orgullo de vestuario, intensidad y confianza.' }
-    ];
-  }
-
-  if (type === 'match_recap') {
-    const result = lastMatch ? getMatchDisplay(lastMatch).score : '-';
-    return [
-      { kicker: 'Postpartido', title: lastMatch ? `Inter ${result}` : 'Sin acta', body: lastMatch ? `Contra ${lastMatch.rival}. Resultado ya cargado en la app.` : 'Cuando publiques acta aparecerá aquí.' },
-      { kicker: 'MVP', title: mvpName || 'Por decidir', body: 'El equipo vota al jugador más determinante.' },
-      { kicker: 'Inter TV', title: 'Resumen listo', body: 'Goles, asistencias y tarjetas salen del acta.' }
-    ];
-  }
-
-  if (type === 'convocatoria') {
-    return [
-      { kicker: 'Convocatoria', title: match ? `vs ${match.rival}` : 'Próximo partido', body: counts ? `${counts.yes} voy · ${counts.maybe} duda · ${counts.pending} pendientes` : 'Confirma cuanto antes.' },
-      { kicker: 'Campo', title: match?.venue || 'Velòdrom F7', body: match ? `${formatDate(match.date)} · ${match.home ? 'Casa' : 'Fuera'}` : 'Fecha por confirmar.' },
-      { kicker: 'Mensaje', title: 'Compromiso', body: 'El capitán necesita saber con quién cuenta.' }
-    ];
-  }
-
-  return [
-    { kicker: 'Próximo partido', title: match ? `Inter vs ${match.rival}` : 'Inter TV', body: match ? `${formatDate(match.date)} · ${match.home ? 'Casa' : 'Fuera'} · ${match.venue || 'Velòdrom F7'}` : 'Cuando haya partido, saldrá aquí.' },
-    { kicker: 'Estado', title: display?.status || 'Preparación', body: 'Equipo corto, líneas juntas y cabeza en cada balón.' },
-    { kicker: 'Plan Inter', title: 'Competir juntos', body: getClubMessage(`${state.clubMessageSeed}:tv`) }
-  ];
-}
-
-function renderInterTvAuto(type = 'match_preview', options = {}) {
-  const config = INTER_TV_TYPES[type] || INTER_TV_TYPES.match_preview;
-  const asset = getLatestInterTvAsset(type, options);
-  const heygenUrl = asset?.heygen_url || options.heygenUrl || '';
-  const script = asset?.script || getInterTvScript(type, options);
-
-  if (heygenUrl) {
-    return `
-      <section class="inter-tv-card inter-tv-card--video" style="--accent-color:${config.accent}">
-        <div class="inter-tv-card__head">
-          <span>${escapeHtml(config.label)}</span>
-          <strong>${escapeHtml(asset?.title || config.title)}</strong>
-        </div>
-        <video src="${escapeHtml(heygenUrl)}" controls playsinline preload="metadata"></video>
-        <button type="button" class="btn btn-secondary" data-action="inter-tv-copy" data-script="${escapeHtml(script)}">Copiar guion</button>
-      </section>
-    `;
-  }
-
-  const slides = getInterTvSlides(type, options);
-  return `
-    <section class="inter-tv-card" style="--accent-color:${config.accent}; --slide-count:${slides.length}">
-      <div class="inter-tv-brand">
-        <img src="escudo.png" alt="Escudo Inter de Verdun" />
-        <div>
-          <span>${escapeHtml(config.label)}</span>
-          <strong>${escapeHtml(config.title)}</strong>
-        </div>
-      </div>
-      <div class="inter-tv-stage" aria-label="${escapeHtml(config.label)}">
-        ${slides.map((slide, index) => `
-          <article class="inter-tv-slide" style="--i:${index}">
-            <span>${escapeHtml(slide.kicker)}</span>
-            <h3>${escapeHtml(slide.title)}</h3>
-            <p>${escapeHtml(slide.body)}</p>
-          </article>
-        `).join('')}
-        <div class="inter-tv-progress" aria-hidden="true"></div>
-      </div>
-      <div class="inter-tv-actions">
-        <button type="button" class="btn btn-secondary" data-action="inter-tv-toggle">Pausar</button>
-        <button type="button" class="btn btn-secondary" data-action="inter-tv-voice" data-script="${escapeHtml(script)}">Voz</button>
-        <button type="button" class="btn btn-gold" data-action="inter-tv-copy" data-script="${escapeHtml(script)}">Copiar guion</button>
-      </div>
-    </section>
-  `;
-}
-
-function renderHomeInterTv(nextMatch) {
-  const container = $('homeInterTv');
-  if (!container) return;
-  container.innerHTML = renderInterTvAuto('match_preview', { match: nextMatch, compact: true });
-}
-
 function renderHomeFeaturedPlayer() {
   const container = $('homeFeaturedPlayer');
   if (!container) return;
@@ -2374,20 +2139,6 @@ function renderClubHonours() {
           </article>
         `).join('')}
       </div>
-      ${renderInterTvAuto('honours')}
-    </section>
-  `;
-}
-
-function renderPlayerMediaBlock(player) {
-  const media = state.playerMediaByPlayerId?.[String(player?.id || '')];
-  const bio = media?.bio || `${player?.name || 'Jugador'} forma parte de la identidad competitiva del Inter de Verdun.`;
-  return `
-    <section class="player-media-card">
-      <h4>Carta Inter TV</h4>
-      <p>${escapeHtml(bio)}</p>
-      ${media?.phrase ? `<blockquote>${escapeHtml(media.phrase)}</blockquote>` : ''}
-      ${renderInterTvAuto('player', { player, heygenUrl: media?.heygen_url || '' })}
     </section>
   `;
 }
@@ -2546,7 +2297,6 @@ function renderHome() {
     renderHomeClubPulse(null);
     renderHomeAttendanceSummary(null);
     renderHomeLastMatch();
-    renderHomeInterTv(null);
     renderHomeFeaturedPlayer();
     $('goConfirmBtn').textContent = 'Ir a Convocatoria';
     return;
@@ -2566,7 +2316,6 @@ function renderHome() {
   renderHomeAttendanceSummary(nextMatch);
   if (nextMatch?.id) maybeLoadHomeAttendanceSummary(nextMatch.id);
   renderHomeLastMatch();
-  renderHomeInterTv(nextMatch);
   renderHomeFeaturedPlayer();
 
   if ($('homeMatchCard')) $('homeMatchCard').innerHTML = renderMatchdayCard(nextMatch);
@@ -3349,15 +3098,10 @@ function renderLineupEditor() {
 }
 
 function renderAdminDashboardCards() {
-  const schemaBadge = state.platformSchemaStatus === 'missing'
-    ? 'SQL pendiente'
-    : (state.platformSchemaStatus === 'ready' ? 'Listo' : 'Fallback local');
   const cards = [
     ['Acta del partido', 'Resultado, goles, asistencias y tarjetas desde una sola publicación.', 'Operativo'],
     ['Alineación por partido', 'Formaciones F7, pizarra táctica y consejos automáticos.', 'Operativo'],
     ['Imagen convocatoria', 'Cartel 1080x1350 con escudo, rival, fecha y alineación.', 'Operativo'],
-    ['Inter TV', 'Guiones, piezas automáticas y URLs HeyGen opcionales.', schemaBadge],
-    ['Inter AI', 'Plantillas locales listas para futura Edge Function segura.', 'Local'],
     ['Pagos / Cuotas', 'Cuota editable, pago único o dividido y control admin.', state.payments.status === 'ready' ? 'Listo' : 'SQL pendiente']
   ];
   return `
@@ -3532,90 +3276,6 @@ async function setPlayerActive(playerId, active) {
   showToast(active ? `${player.name} reactivado` : `${player.name} dado de baja`, 'success');
 }
 
-function renderAdminInterTvSection() {
-  const typeOptions = Object.entries(INTER_TV_TYPES).map(([id, cfg]) => `<option value="${id}">${escapeHtml(cfg.label)}</option>`).join('');
-  const defaultType = 'match_preview';
-  const script = getInterTvScript(defaultType, { match: getUpcomingMatch() || getLastFinishedMatch(), player: getFeaturedPlayer() });
-  return `
-    <section class="admin-block card card--accent admin-tv" style="--accent-color:var(--dorado)">
-      <div class="admin-section-head">
-        <div>
-          <h3 class="section-title">Inter TV</h3>
-          <p class="muted">Genera pieza gratuita automática o pega una URL HeyGen si más adelante la tienes.</p>
-        </div>
-        <span class="acta-pill">${state.platformSchemaStatus === 'ready' ? 'HeyGen opcional' : 'Local'}</span>
-      </div>
-      <label for="adminTvType">Tipo de pieza</label>
-      <select id="adminTvType" class="input">${typeOptions}</select>
-      <label for="adminTvHeygenUrl">URL HeyGen opcional</label>
-      <input id="adminTvHeygenUrl" class="input" type="url" placeholder="https://..." />
-      <label for="adminTvScript">Guion</label>
-      <textarea id="adminTvScript" class="input" rows="5">${escapeHtml(script)}</textarea>
-      <div class="admin-inline-actions">
-        <button type="button" class="btn btn-secondary" data-action="admin-generate-script">Generar guion</button>
-        <button type="button" class="btn btn-gold" data-action="admin-copy-script">Copiar guion</button>
-        <button type="button" class="btn btn-primary" data-action="admin-save-tv-asset">Guardar pieza</button>
-      </div>
-      <div id="adminTvPreview">${renderInterTvAuto(defaultType, { match: getUpcomingMatch() || getLastFinishedMatch(), player: getFeaturedPlayer() })}</div>
-      ${state.platformSchemaStatus === 'missing' ? '<p class="muted">Para guardar URLs HeyGen ejecuta la migración de módulos. El fallback Inter TV Auto funciona ya.</p>' : ''}
-    </section>
-  `;
-}
-
-async function saveInterTvAssetFromAdmin() {
-  if (!isAdmin()) return showToast('Solo admin', 'error');
-  if (!supabaseClient) return showToast('Supabase no disponible', 'error');
-  const type = $('adminTvType')?.value || 'match_preview';
-  const script = $('adminTvScript')?.value?.trim() || getInterTvScript(type);
-  const heygenUrl = $('adminTvHeygenUrl')?.value?.trim() || null;
-  const config = INTER_TV_TYPES[type] || INTER_TV_TYPES.match_preview;
-  try {
-    const { error } = await supabaseClient.from('inter_tv_assets').insert({
-      type,
-      title: config.title,
-      script,
-      heygen_url: heygenUrl,
-      auto_enabled: !heygenUrl,
-      created_by: getSessionUser()?.id || null
-    });
-    if (error) throw error;
-    await hydrateSessionData();
-    renderAll();
-    showToast('Pieza Inter TV guardada', 'success');
-  } catch (error) {
-    console.error('[inter-tv] save error', error);
-    showToast(isMissingOptionalSchemaError(error) ? 'Ejecuta el SQL de módulos primero' : (error.message || 'No se pudo guardar Inter TV'), 'error');
-  }
-}
-
-function renderAdminAiSection() {
-  return `
-    <section class="admin-block card card--accent admin-ai" style="--accent-color:#7f8cff">
-      <div class="admin-section-head">
-        <div>
-          <h3 class="section-title">Inter AI</h3>
-          <p class="muted">Preparado para Hugging Face mediante Edge Function. Ahora usa plantillas locales seguras.</p>
-        </div>
-        <span class="acta-pill">Sin token público</span>
-      </div>
-      <select id="adminAiType" class="input">
-        ${Object.entries(INTER_TV_TYPES).map(([id, cfg]) => `<option value="${id}">${escapeHtml(cfg.scriptLabel)}</option>`).join('')}
-      </select>
-      <button type="button" class="btn btn-secondary" data-action="admin-generate-ai">Generar texto local</button>
-      <textarea id="adminAiOutput" class="input" rows="5" placeholder="El texto generado aparecerá aquí."></textarea>
-      <button type="button" class="btn btn-gold" data-action="admin-copy-script">Copiar texto</button>
-    </section>
-  `;
-}
-
-function renderAdminAiOutput() {
-  const type = $('adminAiType')?.value || 'match_preview';
-  const output = getInterTvScript(type, { match: getUpcomingMatch() || getLastFinishedMatch(), player: getFeaturedPlayer() });
-  if ($('adminAiOutput')) $('adminAiOutput').value = output;
-  state.interAi.text = output;
-  showToast('Texto local generado', 'success');
-}
-
 function renderAdmin() {
   const adminTab = document.querySelector('.admin-tab');
   const adminView = document.querySelector('[data-view="admin"]');
@@ -3700,8 +3360,6 @@ function renderAdmin() {
       </section>
 
       ${renderAdminSquadSection()}
-      ${renderAdminInterTvSection()}
-      ${renderAdminAiSection()}
       ${renderPaymentsAdminSection()}
     `;
 
@@ -3782,13 +3440,6 @@ function renderAdmin() {
         showToast('No se pudo copiar el texto', 'error');
       }
     });
-    $('adminTvType')?.addEventListener('change', (e) => {
-      const type = e.target.value || 'match_preview';
-      const script = getInterTvScript(type, { match: getUpcomingMatch() || getLastFinishedMatch(), player: getFeaturedPlayer() });
-      if ($('adminTvScript')) $('adminTvScript').value = script;
-      if ($('adminTvPreview')) $('adminTvPreview').innerHTML = renderInterTvAuto(type, { match: getUpcomingMatch() || getLastFinishedMatch(), player: getFeaturedPlayer() });
-    });
-
     renderLineupEditor();
     renderActaDynamicLists();
     return;
@@ -4355,7 +4006,6 @@ function openPlayerModal(playerId) {
         ? `<div>${achievements.map((item) => `<span>${escapeHtml(item)}</span>`).join('')}</div>`
         : '<p class="muted">Aún no hay logros automáticos con los datos actuales.</p>'}
     </section>
-    ${renderPlayerMediaBlock({ ...player, ...row })}
   `;
 
   $('playerModal')?.showModal();
@@ -4374,8 +4024,7 @@ function getMatchModalTabs() {
     { id: 'alineacion', label: 'Alineación' },
     { id: 'plan', label: 'Plan táctico' },
     { id: 'estadisticas', label: 'Stats' },
-    { id: 'mvp', label: 'MVP' },
-    { id: 'intertv', label: 'Inter TV' }
+    { id: 'mvp', label: 'MVP' }
   ];
 }
 
@@ -4471,11 +4120,6 @@ function renderMatchModalContent(match) {
           : '<p class="muted">Aún no hay votos MVP para este partido.</p>'}
       </section>
     `;
-    return;
-  }
-
-  if (tab === 'intertv') {
-    $('modalSummary').innerHTML = renderInterTvAuto(hasResult ? 'match_recap' : 'match_preview', { match });
     return;
   }
 
@@ -4718,37 +4362,6 @@ function bindEvents() {
       return;
     }
 
-    if (btn.dataset.action === 'inter-tv-toggle') {
-      const card = btn.closest('.inter-tv-card');
-      card?.classList.toggle('is-paused');
-      btn.textContent = card?.classList.contains('is-paused') ? 'Reproducir' : 'Pausar';
-      return;
-    }
-
-    if (btn.dataset.action === 'inter-tv-copy' || btn.dataset.action === 'admin-copy-script') {
-      const scopedTextarea = btn.closest('.admin-ai') ? $('adminAiOutput') : $('adminTvScript');
-      const text = btn.dataset.script || scopedTextarea?.value || '';
-      if (!text) return showToast('No hay guion para copiar', 'error');
-      try {
-        await navigator.clipboard.writeText(text);
-        showToast('Guion copiado', 'success');
-      } catch {
-        showToast('No se pudo copiar', 'error');
-      }
-      return;
-    }
-
-    if (btn.dataset.action === 'inter-tv-voice') {
-      const text = btn.dataset.script || '';
-      if (!('speechSynthesis' in window)) return showToast('Voz no disponible en este dispositivo', 'error');
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'es-ES';
-      window.speechSynthesis.speak(utterance);
-      showToast('Narrando Inter TV', 'success');
-      return;
-    }
-
     if (btn.dataset.action === 'lineup-slot') {
       state.lineupEditor.selectedSlot = btn.dataset.slot;
       renderLineupEditor();
@@ -4781,25 +4394,6 @@ function bindEvents() {
 
     if (btn.dataset.action === 'squad-set-active') {
       await setPlayerActive(btn.dataset.playerId, btn.dataset.active === 'true');
-      return;
-    }
-
-    if (btn.dataset.action === 'admin-generate-script') {
-      const type = $('adminTvType')?.value || 'match_preview';
-      const script = getInterTvScript(type, { match: getUpcomingMatch() || getLastFinishedMatch(), player: getFeaturedPlayer() });
-      if ($('adminTvScript')) $('adminTvScript').value = script;
-      if ($('adminTvPreview')) $('adminTvPreview').innerHTML = renderInterTvAuto(type, { match: getUpcomingMatch() || getLastFinishedMatch(), player: getFeaturedPlayer() });
-      showToast('Guion generado', 'success');
-      return;
-    }
-
-    if (btn.dataset.action === 'admin-save-tv-asset') {
-      await saveInterTvAssetFromAdmin();
-      return;
-    }
-
-    if (btn.dataset.action === 'admin-generate-ai') {
-      renderAdminAiOutput();
       return;
     }
 
